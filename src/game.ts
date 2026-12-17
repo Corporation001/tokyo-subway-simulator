@@ -6,17 +6,20 @@ export interface Host {
   restart:(mode:Mode,plan:Journey)=>void
   help:()=>void
   settings:()=>void
-  message:(text:string)=>void
+  report:Report
   full:()=>void
   sound:()=>void
   vehicles:()=>{vehicles:Vehicle[];now:number}
 }
 export type CameraType='cab'|'passenger'|'window'|'exterior'|'front'
 
-import {loadTracks,Course} from './course.ts'
+import {Course,type Tracks} from './course.ts'
+import {nextFrame,type Report} from './preparation.ts'
+import {endTripAudio} from './audio-session.ts'
 import {Simulation} from './simulation.ts'
 import {stationRun} from './services.ts'
 import {RailWorld} from './scene/world.ts'
+import type {LightMode} from './scene/materials.ts'
 import {RailAudio} from './audio.ts'
 import {Hud,views} from './hud.ts'
 import {bindDriveInput} from './drive-input.ts'
@@ -58,11 +61,9 @@ export class Game {
     this.audioContext=audio;this.audio=new RailAudio(audio,plan.line)
     this.game=$('#game')
   }
-  async open(){
-    this.host.message(tr('線路を読み込み中','Loading tracks'))
-    const initAudio=this.audio.init()
-    const tracks=await loadTracks()
-    if(this.abort.signal.aborted)return
+  async open(tracks:Tracks){
+    const report=this.host.report
+    const initAudio=this.audio.init().then(()=>report('audio'))
     this.sim=new Simulation(new Course(this.plan.line,this.plan.dir,tracks),this.plan,this.mode)
     this.sim.driverAssist=prefs.assist
     this.sim.events=name=>{
@@ -74,7 +75,11 @@ export class Game {
     this.hud.view(this.world.mode)
     this.world.onDrag=()=>{if(this.stage==='pause')this.world.render()}
     this.install()
-    await Promise.all([this.world.open(this.host.message),initAudio])
+    await Promise.all([this.world.open(report),initAudio])
+    if(this.abort.signal.aborted)return
+    this.hud.update(this.rate)
+    await nextFrame()
+    if(!this.abort.signal.aborted&&this.world.renderer.getContext().isContextLost())throw Error('WebGL context lost')
   }
   begin(){
     if(this.abort.signal.aborted)return
@@ -308,6 +313,7 @@ export class Game {
   fromMap(){
     if(!this.onMap)return
     this.world.resize()
+    this.world.render()
     this.resume()
   }
   private togglePause(){
@@ -320,14 +326,14 @@ export class Game {
   private resume(){
     $('#route-layer').hidden=true;$('#pause-layer').hidden=true
     this.stage='on';this.last=performance.now()
-    if(this.audioContext?.state==='suspended')void this.audioContext.resume().catch(()=>{})
     this.playAudio()
   }
-  applySettings(){
+  prepareLight(choice:typeof prefs.light){return this.world.prepareLight(choice)}
+  applySettings(light?:LightMode){
     if(!this.world||!this.sim)return
     if(prefs.muted||!prefs.volume)this.stopHorn()
-    if(this.quality!==prefs.quality||this.light!==prefs.light){
-      this.world.updateSettings()
+    if(light||this.quality!==prefs.quality||this.light!==prefs.light){
+      this.world.updateSettings(light)
       this.quality=prefs.quality;this.light=prefs.light
       if(this.stage!=='loading')this.world.render()
     }
@@ -344,7 +350,7 @@ export class Game {
     this.stopHorn()
     this.stage='off';this.abort.abort();cancelAnimationFrame(this.raf)
     this.audio.dispose()
-    if(!reuseAudio)void this.audioContext?.close().catch(()=>{})
+    if(!reuseAudio)endTripAudio(this.audioContext)
     this.world?.dispose();this.game.replaceChildren()
   }
 }

@@ -29,7 +29,15 @@ export const shell=`
     </div>
   </section>
   <section id="game" hidden></section>
-  <div id="loading" hidden><div class="loader"><img width="46" src="/mark.svg" alt=""><strong id="preparing"></strong><span id="loading-message"></span><div><i></i></div><button data-do="cancel-load"></button></div></div>
+  <div id="loading" hidden role="dialog" aria-modal="true" aria-labelledby="preparing">
+    <div class="loader">
+      <img width="46" height="46" src="/mark.svg" alt="">
+      <strong id="preparing"></strong>
+      <div class="load-caption"><span id="loading-message" role="status"></span><b id="loading-percent" aria-hidden="true">0%</b></div>
+      <div id="load-meter" role="progressbar" aria-labelledby="preparing" aria-describedby="loading-message" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+      <button data-do="cancel-load"></button>
+    </div>
+  </div>
   <dialog id="modal" class="glass" aria-labelledby="dialog-title">
     <div class="dialog-head"><h2 id="dialog-title"></h2></div>
     <div id="dialog-content"></div>

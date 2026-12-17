@@ -1,5 +1,6 @@
 import type { Line } from './lines.ts'
 import type { Simulation, EventName } from './simulation.ts'
+import { releaseTripAudio, setTripAudioEnabled } from './audio-session.ts'
 
 type Listener = 'cab' | 'passenger' | 'window' | 'exterior' | 'front'
 type Command = ReturnType<typeof acousticFrame> | { type:'event'; name:EventName; at:number; side:number; doors:number }
@@ -38,6 +39,25 @@ export function acousticFrame(sim:Simulation, camera:Listener, paused:boolean, v
 const workletModules = new WeakMap<BaseAudioContext, Promise<void>>()
 const moduleUrl = '/audio/rail.js'
 
+// Start compilation while the original PCM16 bank is in flight. Only the
+// module is reusable across trips. The bank is transferred to its own node.
+async function prepareWorklet(ctx:AudioContext, signal:AbortSignal) {
+  try {
+    if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return false
+    let loaded = workletModules.get(ctx)
+    if (!loaded) {
+      loaded = ctx.audioWorklet.addModule(moduleUrl)
+      workletModules.set(ctx,loaded)
+    }
+    await loaded
+    return true
+  } catch (error) {
+    workletModules.delete(ctx)
+    if (!signal.aborted) console.warn('AudioWorklet を使用できないため互換モードに切り替えます', error)
+    return false
+  }
+}
+
 /** One mixer per ride. Context ownership remains with the game. */
 export class RailAudio {
   private ctx?:AudioContext
@@ -56,7 +76,9 @@ export class RailAudio {
   get ready() { return !!this.connected }
   init():Promise<void> {
     return this.pending ??= this.start().catch(error => {
-      if (!this.abort.signal.aborted) console.warn('列車の音声を初期化できませんでした', error)
+      if (this.abort.signal.aborted) return
+      console.warn('列車の音声を初期化できませんでした', error)
+      this.dispose()
     })
   }
   private async start() {
@@ -68,21 +90,15 @@ export class RailAudio {
       if (!response.ok) throw Error(file + ' HTTP ' + response.status)
       return response
     }
-    const [index, pcm] = await Promise.all([
+    const [index, pcm, worklet] = await Promise.all([
       load('regions.json').then(r=>r.json()), load('field.wav').then(r=>r.arrayBuffer()),
+      prepareWorklet(ctx,signal),
     ])
     if (signal.aborted) return
     const { code, length } = this.line.train
     const config = { code, length, index, pcm }
-    if (ctx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+    if (worklet) {
       try {
-        let loaded = workletModules.get(ctx)
-        if (!loaded) {
-          loaded = ctx.audioWorklet.addModule(moduleUrl)
-          workletModules.set(ctx, loaded)
-        }
-        await loaded
-        if (signal.aborted) return
         const node = new AudioWorkletNode(ctx, 'tokyo-rail', {
           numberOfInputs:0, numberOfOutputs:1, outputChannelCount:[2],
           processorOptions:{ code, length },
@@ -118,6 +134,7 @@ export class RailAudio {
     if (!this.ctx || this.abort.signal.aborted) return
     this.latest = acousticFrame(sim, camera, paused, volume, rate, car, passing)
     this.post?.(this.latest)
+    setTripAudioEnabled(this.ctx,!paused && volume > 0)
   }
   event(name:EventName, sim:Simulation) {
     if (!this.ctx || this.abort.signal.aborted) return
@@ -138,6 +155,7 @@ export class RailAudio {
   dispose() {
     if (this.abort.signal.aborted) return
     this.abort.abort()
+    releaseTripAudio(this.ctx)
     this.post?.({ type:'dispose' })
     if (this.connected && 'onaudioprocess' in this.connected) this.connected.onaudioprocess = null
     if (this.connected && 'port' in this.connected) this.connected.port.close()

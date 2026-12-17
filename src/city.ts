@@ -1,36 +1,37 @@
 /** Local, prefiltered OpenFreeMap vector tiles. See public/data/README.md for licences. */
+import {cityPages} from './city-tiles.ts'
+
 export async function unzip(file:string){
   const res=await fetch(file)
   if(!res.ok||!res.body)throw new Error('地図を読み込めませんでした')
   return new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 }
-type Tile={x:number;y:number;size:number;paths:Map<number,Path2D>}
+type Tile={x:number;y:number;size:number;read:()=>Int16Array;paths?:Map<number,Path2D>}
 const scale=6378137*Math.cos(35.68*Math.PI/180)
 const originX=scale*(Math.PI+139.75*Math.PI/180)
 const originY=scale*(Math.PI-Math.asinh(Math.tan(35.68*Math.PI/180)))
 async function loadTiles(z:number){
-  const raw=new Int16Array(await unzip('/data/city'+z+'.bin'))
-  const tiles:Tile[]=[]
-  let off=0
+  const pages=cityPages(new Uint8Array(await unzip('/data/city'+z+'-delta.bin')))
   const size=2*Math.PI*scale/(1<<z)
-  while(off<raw.length){
-    if(raw[off++]!==z)throw new Error('Invalid city tile')
-    const x=raw[off++]*size-originX,y=raw[off++]*size-originY
-    const layers=raw[off++]
-    const paths=new Map<number,Path2D>()
-    for(let k=0;k<layers;k++){
-      const kind=raw[off++],count=raw[off++]&65535,p=new Path2D()
-      paths.set(kind,p)
-      for(let n=0;n<count;n++){
-        const l=raw[off++]
-        p.moveTo(raw[off++],raw[off++])
-        for(let j=1;j<l;j++)p.lineTo(raw[off++],raw[off++])
-        if(kind<=3||kind===5)p.closePath()
-      }
+  return pages.map(tile=>{
+    if(tile.z!==z)throw Error('Invalid city tile')
+    return {x:tile.x*size-originX,y:tile.y*size-originY,size,read:tile.read}
+  })
+}
+function pathsFor(raw:Int16Array){
+  const paths=new Map<number,Path2D>()
+  let off=4
+  for(let k=0;k<raw[3];k++){
+    const kind=raw[off++],count=raw[off++]&65535,p=new Path2D()
+    paths.set(kind,p)
+    for(let n=0;n<count;n++){
+      const l=raw[off++]
+      p.moveTo(raw[off++],raw[off++])
+      for(let j=1;j<l;j++)p.lineTo(raw[off++],raw[off++])
+      if(kind<=3||kind===5)p.closePath()
     }
-    tiles.push({x,y,size,paths})
   }
-  return tiles
+  return paths
 }
 const colors=['#111821','#181f29','#152b28','#1b2530','#2a3847','#102d46','#102d46',
   '#37414d','#1f2a35','#283441','#34404d','#394555']
@@ -45,6 +46,13 @@ export class City {
   private enabled=true
   private redraw:()=>void
   constructor(invalidate:()=>void){this.redraw=invalidate;void this.load()}
+  releaseCanvas(){
+    window.clearTimeout(this.drawTimer)
+    this.atlas.width=this.atlas.height=0
+    // Keep only the compact vector data. Recreate visible paths on return.
+    for(const layer of this.layers.values())for(const tile of layer)tile.paths=undefined
+    this.last=undefined;this.invalid=true
+  }
   set visible(v:boolean){this.enabled=v;this.invalid=true;this.redraw()}
   get visible(){return this.enabled}
   private async load(){
@@ -64,6 +72,7 @@ export class City {
     const draw=(tile:Tile)=>{
       const ts=tile.size*m,tx=ox+tile.x*m,ty=oy+tile.y*m
       if(tx>w||ty>h||tx+ts<0||ty+ts<0)return
+      tile.paths??=pathsFor(tile.read())
       ctx.save();ctx.beginPath();ctx.rect(Math.floor(tx),Math.floor(ty),Math.ceil(tx+ts)-Math.floor(tx),Math.ceil(ty+ts)-Math.floor(ty));ctx.clip()
       ctx.fillStyle=colors[0];ctx.fillRect(Math.floor(tx),Math.floor(ty),Math.ceil(ts)+1,Math.ceil(ts)+1)
       const scale=ts/4096

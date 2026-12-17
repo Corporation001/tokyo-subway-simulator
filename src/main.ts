@@ -6,26 +6,37 @@ import './language.css'
 import {lines,loadNetwork,mainCode,home,jst,optionsAt,terminal,routeName,destName,destIndex,progressAt,type Feed,type Journey,type Vehicle,type Dir,type Line} from './lines.ts'
 import {RailMap,type Pick} from './map.ts'
 import {icon,$,all,action,badge,jstatus,prefs,savePrefs,toast,escape,basis,rowText,volumeIcon,clockText,operatorLabel,type Preferences} from './ui.ts'
-import {displayCode,displayLine,displayText} from './identity.ts'
+import {displayCode,displayLine} from './identity.ts'
 import {search,stationDialog,modal,lineList,trainDialog,settings,serviceDialog,directions,stoppingPattern,help,credits} from './dialogs.ts'
 import {serviceName,stationRun} from './services.ts'
 import {shell,renderChrome} from './shell.ts'
 import {tr,isEnglish,applyDocumentLanguage,setLanguage,stationName,lineName,operatorName,place,modelName,serviceType,type Language} from './i18n.ts'
 import type {Mode} from './simulation.ts'
 import type {Game} from './game.ts'
+import {loadTracks,nextFrame,preparation} from './preparation.ts'
+import {startTripAudio,endTripAudio} from './audio-session.ts'
 
 const app=$('#app')
-const delay=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()))
+async function requestFeed(request?:Promise<Response|null>):Promise<Feed|undefined>{
+  try{
+    const res=await (request??fetch('/api/live',{cache:'no-store',signal:AbortSignal.timeout?.(11500)}))
+    if(!res?.ok)return
+    const data:Feed=await res.json()
+    if(data.lines&&Array.isArray(data.trains)&&Array.isArray(data.estimates))return data
+  }catch{/* An offline map can still start a trip. */}
+}
 async function init(){
   applyDocumentLanguage()
-  const hero=document.createElement('link')
-  hero.rel='preload';hero.as='image';hero.href='/art/photo/G.webp'
-  document.head.appendChild(hero)
-  const net=await loadNetwork()
+  const boot=document.querySelector<HTMLScriptElement&{rail?:Promise<Response|null>;live?:Promise<Response|null>}>('#map-requests')
+  const initialFeed=requestFeed(boot?.live)
+  const network=loadNetwork(boot?.rail)
+  boot?.remove()
+  const net=await network
   app.innerHTML=shell
   renderChrome()
   let journey=home(net.G)
   let active:Game|undefined
+  let pending:{controller:AbortController;audio?:AudioContext}|undefined
   let feed:Feed|undefined
   let vehicles:Vehicle[]=[]
   let refreshTimer=0,loading=false,request=0,lastRequest=0
@@ -103,17 +114,14 @@ async function init(){
       }
     }
   }
-  async function poll(){
+  async function poll(initial?:Promise<Feed|undefined>){
     if(loading)return
     loading=true;lastRequest=Date.now();clearTimeout(refreshTimer)
     try{
-      const res=await fetch('/api/live',{cache:'no-store',signal:AbortSignal.timeout(11500)})
-      if(!res.ok)throw new Error('No live service')
-      const data:Feed=await res.json()
-      if(!data.lines||!Array.isArray(data.trains)||!Array.isArray(data.estimates))throw new Error('Unexpected data')
+      const data=await (initial??requestFeed())
+      if(!data)throw Error('No live service')
       feed=data
       vehicles=[...feed.trains,...feed.estimates]
-      map.setFeed(vehicles,feed.now)
       if(journey.train){
         const updated=vehicles.find(t=>t.id===journey.train?.id)
         if(updated&&updated.from!==updated.destinationIndex)select({line:journey.line,start:updated.from,dir:updated.dir,train:updated},'none',false)
@@ -125,11 +133,12 @@ async function init(){
       }
     }catch{
       if(!feed||Date.now()-feed.now>65000){
-        feed=undefined;vehicles=[];map.setFeed([],0)
+        feed=undefined;vehicles=[]
         if(journey.train)select({line:journey.line,start:journey.start,dir:journey.dir},'none',false)
       }
     }finally{
       sync();loading=false
+      map.setFeed(vehicles,feed?.now??0)
       refreshTimer=window.setTimeout(poll,document.hidden?45000:15000)
     }
   }
@@ -256,21 +265,58 @@ async function init(){
   function full(){
     (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast(tr('このブラウザでは全画面にできません','Full screen is unavailable in this browser.')))
   }
-  function preference(k:keyof Preferences,v:string){
+  let lightRequest=0,loadingSky:Game|undefined
+  function skyStatus(error=''){
+    const note=$('#light-state')
+    if(!dlg.open||!note){if(error)toast(error);return}
+    const group=$('[data-pref=light]').parentElement!
+    if(loadingSky){
+      group.setAttribute('aria-busy','true')
+      note.textContent=tr('読み込み中…','Loading…')
+    }else{
+      group.removeAttribute('aria-busy')
+      note.textContent=error
+    }
+  }
+  function openSettings(){settings();tools();skyStatus()}
+  async function preference(k:keyof Preferences,v:string){
+    let light
+    if(k==='light'){
+      const id=++lightRequest,game=active
+      let error=''
+      // Keep the complete previous lighting until the chosen sky is ready.
+      // A slower response must never override a later choice.
+      loadingSky=game;skyStatus()
+      try{
+        if(game)light=await game.prepareLight(v as Preferences['light'])
+        if(id!==lightRequest||active!==game)return
+      }catch{
+        error=tr('読み込み失敗。もう一度お試しください。','Sky unavailable. Please try again.')
+        return
+      }finally{
+        if(id===lightRequest&&active===game){loadingSky=undefined;skyStatus(error)}
+      }
+    }
     Object.assign(prefs,{[k]:v==='true'?true:v==='false'?false:v})
     all('[data-pref="'+k+'"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.val===v)))
-    savePrefs();tools();active?.applySettings()
+    savePrefs();tools();active?.applySettings(light)
   }
   function back(){
-    request++;$('#loading').hidden=true
+    request++;loadingSky=undefined;$('#loading').hidden=true
+    if(pending){
+      pending.controller.abort()
+      endTripAudio(pending.audio)
+      pending=undefined
+    }
     active?.dispose();active=undefined
+    $('#game').inert=false
     $('#game').hidden=true;$('#hub').hidden=false
     map.player=undefined;$('#continue').hidden=true
     map.setVisible(true);close();tools()
   }
   function chart(line:Line,d:number,dir:Dir){
     $('#game').hidden=true;$('#hub').hidden=false;$('#continue').hidden=false
-    map.setVisible(true);map.showPlayer(line,d,dir)
+    map.player={line,d,dir};map.setVisible(true)
     tools()
   }
   function continueGame(){
@@ -281,41 +327,62 @@ async function init(){
     active.fromMap()
   }
   async function play(mode:Mode,plan=journey){
+    if(!$('#loading').hidden)return
     close()
     if(plan===journey&&plan.train&&feed){
       plan={...plan,train:{...plan.train,progress:progressAt(plan.train,(Date.now()-feed.now)/1000)}}
     }
     const token=++request
+    loadingSky=undefined
     $('#continue').hidden=true;map.player=undefined
-    $('#loading').hidden=false
+    const cover=$('#loading'),gameRoot=$('#game')
+    const message=$('#loading-message'),percent=$('#loading-percent'),meter=$('#load-meter')
+    const report=preparation((value,ja,en)=>{
+      if(token!==request)return
+      const label=tr(ja,en)
+      if(message.textContent!==label)message.textContent=label
+      percent.textContent=value+'%'
+      meter.setAttribute('aria-valuenow',String(value))
+      meter.style.setProperty('--fraction',String(value/100))
+    })
     $('#preparing').textContent=lineName(plan.line.code)+tr('　',' · ')+modelName(plan.line)
-    $('#loading-message').textContent=tr('車両を準備中','Preparing train')
-    let audio=active?.audioContext
-    if(!audio&&window.AudioContext){
-      try{audio=new AudioContext({latencyHint:'interactive'})}catch{/* A muted trip is still playable. */}
-    }
-    void audio?.resume().catch(()=>{})
+    cover.hidden=false;gameRoot.inert=true
+    map.setVisible(false);$('#hub').hidden=true
+    const previous=active?.audioContext
     active?.dispose(true);active=undefined
+    const audio=startTripAudio(previous,prefs.muted?0:prefs.volume)
+    const controller=new AbortController()
+    pending={controller,audio}
     try{
-      await delay()
-      const {Game}=await import('./game.ts')
-      if(token!==request){void audio?.close();return}
+      // Keep the first 0% frame even on a warm restart.
+      const firstPaint=nextFrame().then(nextFrame)
+      const [{Game},tracks]=await Promise.all([
+        import('./game.ts').then(async module=>{await firstPaint;report('engine');return module}),
+        loadTracks(controller.signal).then(async data=>{await firstPaint;report('tracks');return data})
+      ])
+      await nextFrame()
+      if(token!==request)return
       const game=new Game(net,plan,mode,audio,{
         back,chart,restart:(m,p)=>void play(m,p),
-        settings:()=>{settings();tools()},help,
-        message:text=>$('#loading-message').textContent=displayText(text),
+        settings:openSettings,help,
+        report,
         full,sound,vehicles:()=>({vehicles,now:feed?.now??0})
       })
-      active=game
-      map.setVisible(false)
-      $('#hub').hidden=true;$('#game').hidden=false
-      await game.open()
+      active=game;pending=undefined
+      gameRoot.hidden=false
+      await game.open(tracks)
       if(token!==request)return
-      $('#loading').hidden=true;tools()
+      tools()
+      report('ready')
+      // Only the completed state is held, briefly, so even a high-refresh
+      // display can present the full bar. No work is deferred past 100%.
+      const completed=performance.now()
+      do{await nextFrame()}while(token===request&&performance.now()-completed<50)
+      if(token!==request)return
+      gameRoot.inert=false;cover.hidden=true
       game.begin()
     }catch(e){
       if(token!==request)return
-      if(!active)void audio?.close()
       back()
       const graphics=e instanceof Error&&/webgl|graphics context/i.test(e.message)
       const message=graphics?tr(
@@ -355,7 +422,7 @@ async function init(){
       case 'line-fit':map.fit(line);close();break
       case 'in':map.zoom(1.5);break
       case 'out':map.zoom(1/1.5);break
-      case 'settings':settings();tools();break
+      case 'settings':openSettings();break
       case 'help':help();break
       case 'credits':credits();break
       case 'sound':sound();break
@@ -420,7 +487,7 @@ async function init(){
     else if(Date.now()-lastRequest>15000)void poll()
   })
   clock();setInterval(clock,500)
-  renderCard();tools();void poll()
+  renderCard();tools();void poll(initialFeed)
 }
 init().catch(()=>{
   app.innerHTML=`<div id="boot" role="alert"><p>${tr('地図を読み込めませんでした。接続を確認してください。','Unable to load the map. Check your connection.')}</p>

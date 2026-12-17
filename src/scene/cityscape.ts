@@ -68,7 +68,11 @@ function facade(kit:Surfaces,n:number,mode:LightMode){
   if(kit.has(id))return id
   const night=mode==='night',day=mode==='day'
   const tex=kit.facades
-  const lit=day?undefined:kit.keep(windowLight(n))
+  // The window pattern depends on the facade, not the sun. Only its
+  // emissive intensity changes between dusk and night.
+  const other='facade'+n+(night?'dusk':'night')
+  const shared=kit.has(other)?(kit.material(other) as T.MeshStandardMaterial).emissiveMap:null
+  const lit=day?undefined:shared??kit.keep(windowLight(n))
   const mat=new T.MeshStandardMaterial({map:tex,roughness:n===3?.27:.78,metalness:n===3?.26:.03})
   if(lit){mat.emissiveMap=lit;mat.emissive.set(0xfff8ec);mat.emissiveIntensity=night?1.26:.47}
   // The four regions differ only by uniforms. Share the GL program.
@@ -112,7 +116,7 @@ export class Skyline{
   async load(){
     if(!this.c.track.zones.some(z=>!z[1]))return
     this.envelope=new Clearance(this.c)
-    const [all,sky]=await Promise.all([cached??=parse(),unzip('/data/sky.bin')])
+    const [all,sky]=await Promise.all([cached??=parse().catch(e=>{cached=undefined;throw e}),unzip('/data/sky.bin')])
     this.all=all;this.distant=JSON.parse(new TextDecoder().decode(sky))
     if(this.c.line.code==='T'){
       const {buildings}=await riverData()

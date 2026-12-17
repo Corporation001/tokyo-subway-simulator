@@ -8,7 +8,13 @@ Drive or ride Tokyo's 13 subway lines and the Hōnanchō branch in a browser. Pi
 
 This is an unofficial personal project built with Codex, TypeScript, Three.js and Web Audio. Track paths follow geographic data for each direction. Station interiors, rolling stock, signals, sound and gradients are approximations. For actual travel, consult the operators.
 
-## Try a rapid or express train in v1.2.0
+## Loading and sound in v1.2.1
+
+After you choose **Ride** or **Drive**, the progress bar tracks completed work through the first 3D frame. With Reduce Motion on, it updates without animation. If you change the outdoor lighting, the current sky stays visible until the new one is ready.
+
+On supported iOS browsers the game uses a playback audio session when sound is on. You may hear the train even in Silent Mode. To play quietly, mute the game with the speaker button on the map before starting.
+
+## Try a rapid or express train
 
 Open **Service & stops** on the map to see trains available from your starting station in the chosen direction. If you start at Ginza, try one of the sample trips.
 
@@ -67,7 +73,7 @@ npm start
 Open [127.0.0.1:5287](http://127.0.0.1:5287/). For development, run `npm run dev` instead of the build and start commands. Stop one server before starting the other. Both listen on loopback and accept a `PORT` override.
 
 - `npm test` runs offline tests for route geometry, all train types, driving, audio and feed handling.
-- `npm run verify` runs the offline tests, builds a separate copy and checks the Worker, cab labels, controller, rapid and express trips, door reversal, horn, frame timing and audio output in Chrome or Playwright Chromium. Local reports go in `artifacts/verification/`.
+- `npm run verify` runs the offline tests, builds a separate copy and checks the Worker, loading and recovery, lighting, cab labels, controller, rapid and express trips, door reversal, horn, frame timing and audio output in Chrome or Playwright Chromium. Local reports go in `artifacts/verification/`.
 - `npm run test:browser` checks station search, boarding, language changes mid-trip, acceleration, driving and exiting. Leave the server running in another terminal. Set `CHROME` to a local Chrome executable or run `npx playwright install chromium` first.
 - `npm run test:live` makes network requests to check the service providers. Interruptions and overnight closures can affect the result.
 

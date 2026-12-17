@@ -96,13 +96,16 @@ export class RailMap {
     this.tick(0)
   }
   private resize(){
+    if(this.paused)return
     const w=this.base.clientWidth,h=this.base.clientHeight
     if(!w||!h)return
     const v=this.v
     const oldCenter=this.center,wx=v.x+(this.center.x-v.cx)/v.z,wy=v.y+(this.center.y-v.cy)/v.z
     v.ratio=Math.min(2,window.devicePixelRatio||1)
     for(const canvas of [this.base,this.overlay]){
-      canvas.width=Math.round(v.ratio*w);canvas.height=Math.round(v.ratio*h)
+      const width=Math.round(v.ratio*w),height=Math.round(v.ratio*h)
+      if(canvas.width!==width)canvas.width=width
+      if(canvas.height!==height)canvas.height=height
     }
     v.w=w;v.h=h;v.cx=w/2;v.cy=h/2
     this.compactLandscape=matchMedia('(max-height:524px) and (min-width:460px)').matches
@@ -116,10 +119,34 @@ export class RailMap {
       this.goto(wx,wy,v.z,false)
     }else this.invalidate()
   }
-  setVisible(yes:boolean){this.paused=!yes;if(yes){this.resize();this.invalidate()}}
+  setVisible(yes:boolean){
+    this.paused=!yes
+    if(yes){
+      this.resize()
+      if(this.player){
+        const p=pointAt(this.player.line.path,this.player.d)
+        this.goto(p.x,p.y,Math.max(.178,this.v.z),false)
+      }
+      // A WebKit compositor pass can happen before the next animation
+      // callback. Rebuild both released canvases in the same turn as reveal.
+      this.invalidate()
+      this.drawFrame(performance.now())
+    }else{
+      this.pointers.clear();this.moving=false;this.click=undefined
+      this.hideTip()
+      for(const canvas of [this.base,this.overlay])canvas.width=canvas.height=0
+      this.city.releaseCanvas()
+    }
+  }
   setFeed(trains:Vehicle[],time:number){
     this.feed=trains.slice();this.feedTime=time
     this.sortTrains()
+    // Paint the independent marker layer with the service counters. The
+    // static city layer may take several frames to finish on mobile GPUs.
+    if(!this.paused&&this.v.w&&!document.hidden){
+      this.clock=performance.now()
+      this.animate(this.clock)
+    }
   }
   private sortTrains(){
     const code=this.selected.line.code
@@ -148,11 +175,6 @@ export class RailMap {
   }
   refreshLanguage(){this.hideTip();this.invalidate()}
   invalidate(){this.unclean=true}
-  showPlayer(line:Line,d:number,dir:Dir){
-    const p=pointAt(line.path,d)
-    this.player={line,d,dir}
-    this.goto(p.x,p.y,Math.max(.178,this.v.z),false)
-  }
   home(animate=true){
     const {w,h}=this.v
     const z=w<740?clamp(w/8350,.043,.072):clamp(Math.min((w-322)/12950,h/9440),.059,.141)
@@ -487,6 +509,9 @@ export class RailMap {
   }
   private tick=(time:number)=>{
     requestAnimationFrame(this.tick)
+    this.drawFrame(time)
+  }
+  private drawFrame(time:number){
     if(this.paused||!this.v.w||document.hidden)return
     if(this.animation){
       const a=this.animation,t=smoothstep(0,430,time-a.time)

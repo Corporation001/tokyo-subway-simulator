@@ -13,11 +13,6 @@ export type Profile = {tunnel:boolean;limit:number;curve:number;grade:number}
 const STEP=2
 const margin=500
 
-let promise:Promise<Tracks>|null=null
-export function loadTracks(){
-  if(!promise) promise=fetch('/data/courses.json').then(r=>r.json()).catch(e=>{promise=null;throw e})
-  return promise!
-}
 const range=(arr:{d:number}[],d:number)=>segment(arr,d,s=>s.d)
 function mixAngle(a:number,b:number,t:number){return a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t}
 
@@ -136,6 +131,13 @@ export class Course {
     return swept+.06
   }
   travelIndex(i:number){return this.dir===1?i:this.stations.length-1-i}
+  needsExterior(start:number,end:number){
+    // Include both ends of the formation, overshoot recovery, the visible
+    // track batches and the portal/skyline lead-in. Zones follow travel order.
+    const margin=this.halfTrain+700
+    return this.track.zones.some(([d,under],i,zones)=>!under&&d<=end+margin&&
+      (zones[i+1]?.[0]??Infinity)>=start-margin)
+  }
   before(d:number){return this.stations[range(this.stations,d)]}
   nearest(d:number){const first=this.before(d),second=this.stations[first.index+1]; return d-first.d<second.d-d?first:second}
   surfaceLevel(d:number){

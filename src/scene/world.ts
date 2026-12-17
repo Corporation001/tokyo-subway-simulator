@@ -3,13 +3,14 @@ import {type Course} from '../course.ts'
 import type {CameraType} from '../game.ts'
 import {clamp, mix, smoothstep, type Network, type Vehicle} from '../lines.ts'
 import type {Simulation} from '../simulation.ts'
-import {makeTrain,preloadTrainAds,type Train} from '../train/index.ts'
-import {prefs} from '../ui.ts'
-import {tr} from '../i18n.ts'
+import {assembleTrain,makeTrain,preloadTrainAds,type Train} from '../train/index.ts'
+import {prefs,type Preferences} from '../ui.ts'
+import {nextFrame,type Report} from '../preparation.ts'
 import {Surfaces,lightingMode,type LightMode} from './materials.ts'
 import {PI,type Batch} from './geometry.ts'
 import {gapAt,isTube,trackSection} from './way.ts'
 import {Station} from './station.ts'
+import {platformFinishes} from './finishes.ts'
 import {exterior} from './exterior.ts'
 import {Film} from './post.ts'
 import {ResolutionPolicy} from './adaptive.ts'
@@ -61,6 +62,7 @@ export class RailWorld {
   private shadowPlane=new T.PlaneGeometry()
   private contacts:T.Mesh[]=[]
   private day:LightMode='day'
+  private outside:boolean
   private rot={x:0,y:0}
   private fov=0
   private eyeDistance=0
@@ -85,6 +87,7 @@ export class RailWorld {
     this.renderer.outputColorSpace=T.SRGBColorSpace
     this.film=new Film(this.renderer)
     this.sim=sim;this.course=sim.course;this.net=net;this.mode=mode
+    this.outside=this.course.needsExterior(sim.position,sim.final.d)
     for(const [i,[at,under]] of sim.course.track.zones.entries()){
       if(i&&sim.course.track.zones[i-1][1]!==under)this.portals.push({at,out:under?-1:1})
     }
@@ -103,22 +106,114 @@ export class RailWorld {
     this.resize()
     this.attach()
   }
-  async open(progress:(message:string)=>void){
-    progress(tr('軌道とマテリアルを読み込み中','Loading track and materials'))
-    const sim=this.sim
+  async open(report:Report){
+    this.day=lightingMode(prefs.light)
+    // Car printing and the station probe have independent inputs. Build them
+    // while the larger batches of track textures are still in flight.
+    const lighting=this.prepareEnvironment(report)
+    const train=this.prepareTrain(report)
+    const scenery=this.outside?Promise.all([this.city.load(),this.rivers.load()]):Promise.resolve()
+    // Spread the first platform's texture uploads over the transfer period.
+    // Materials for later stations stay on their normal upload path.
+    const early=new Set(['bed','cement','grime','granite'])
+    if(this.course.tunnel(this.sim.position))early.add('liner')
+    let queue=Promise.resolve()
+    const prime=(key:string,texture:T.Texture)=>{
+      if(!early.has(key))return Promise.resolve()
+      return queue=queue.then(async()=>{
+        if(this.closed)return
+        await nextFrame()
+        if(!this.closed)this.renderer.initTexture(texture)
+      })
+    }
     await Promise.all([
-      this.kit.load(v=>{if(!this.closed)progress(tr('照明とマテリアル　','Lighting and materials · ')+Math.round(v*100)+'%')},this.course.line.code==='G'),
-      this.city.load(),this.rivers.load(),preloadTrainAds(),
+      lighting,train,scenery.then(()=>report('scenery')),
+      this.kit.load({progress:v=>report('surfaces',v),prime,ginza:this.course.line.code==='G',
+        outside:this.outside,light:this.day,finishes:platformFinishes(this.course,this.sim.position,this.sim.final.d)})
+    ])
+    await nextFrame()
+    if(this.closed)return
+    const buildings=this.city.prepare(this.day)
+    try{
+      this.placeTrack()
+      let start=performance.now()
+      for(const station of this.stations.values()){
+        while(station.pending){
+          if(performance.now()-start>=12){
+            await nextFrame()
+            if(this.closed)return
+            start=performance.now()
+          }
+          station.prepare()
+        }
+      }
+      this.advance()
+      this.locate()
+      this.lights(false)
+      report('platform')
+      await nextFrame()
+      if(this.closed)return
+      await this.film.prepare(this.scene,this.camera)
+    }finally{buildings?.dispose()}
+    if(this.closed)return
+    report('shaders')
+    await nextFrame()
+    if(this.closed)return
+    this.lights()
+    report('frame',.5)
+    await nextFrame()
+    if(this.closed)return
+    this.loaded=true
+    this.render()
+    report('frame')
+  }
+  private async prepareEnvironment(report:Report){
+    const pmrem=this.pmrem=new T.PMREMGenerator(this.renderer)
+    await Promise.all([
+      this.kit.loadStation(),
+      nextFrame().then(()=>{if(!this.closed)this.film.preparePasses(this.camera,pmrem)})
+    ])
+    await nextFrame()
+    if(this.closed)return
+    this.env=this.pmrem.fromEquirectangular(this.kit.stationEnv!)
+    this.scene.environment=this.env.texture
+    this.kit.releaseStationSource()
+    await nextFrame()
+    if(this.closed)return
+    if(this.film.colorSpace==='HDR'&&prefs.quality!=='low')this.film.blendProbe(this.env,this.env,.5)
+    report('lighting')
+  }
+  private async prepareTrain(report:Report){
+    const sim=this.sim
+    const ads=preloadTrainAds().then(()=>report('ads'))
+    const fonts=Promise.all([
       document.fonts.load('700 45px "Noto Sans JP Variable"',sim.course.line.stops.map(s=>s.name).join('')+'出口停先発各駅停車方面号車優先席'),
       document.fonts.load('700 45px "Inter Variable"','1234567890 TOKYO SUBWAY'),
       document.fonts.load('600 30px "Barlow Condensed"','0123456789 ABC Ginza')
     ])
+    await Promise.all([ads,fonts.then(()=>report('fonts'))])
+    await nextFrame()
     if(this.closed)return
-    progress(tr('車両・ホームを配置中','Setting up trains and platforms'))
-    this.pmrem=new T.PMREMGenerator(this.renderer)
-    this.env=this.pmrem.fromEquirectangular(this.kit.stationEnv)
-    this.scene.environment=this.env.texture
-    this.buildTrain()
+    const parts=assembleTrain(...this.trainPlan())
+    let start=performance.now()
+    let step=parts.next()
+    while(!step.done){
+      report('train',step.value)
+      if(performance.now()-start>=12){
+        await nextFrame()
+        if(this.closed)return
+        start=performance.now()
+      }
+      step=parts.next()
+    }
+    this.buildTrain(step.value)
+    report('train',.65)
+    await nextFrame()
+    if(this.closed)return
+    this.train.warmPrints(this.renderer)
+    report('train',.80)
+    await nextFrame()
+    if(this.closed)return
     if(this.snapshot)this.traffic=new Traffic(this.scene,this.course,sim.position,this.snapshot.vehicles,this.snapshot.now)
     this.contacts=this.train.cars.map(()=>{
       const mesh=new T.Mesh(this.shadowPlane,this.kit.material('shadow'))
@@ -128,24 +223,15 @@ export class RailWorld {
       return mesh
     })
     this.switchTo(this.mode)
-    this.updateSettings()
-    if(this.film.colorSpace==='HDR'&&prefs.quality!=='low')this.film.blendProbe(this.env,this.env,.5)
-    const buildings=this.city.prepare(this.day)
-    this.advance()
-    this.locate()
-    this.lights(false)
-    progress(tr('光源と反射を準備中','Preparing lights and reflections'))
-    try{
-      await this.film.prepare(this.scene,this.camera)
-    }finally{buildings?.dispose()}
-    if(this.closed)return
-    this.loaded=true
-    this.render()
+    report('train')
   }
-  private buildTrain(){
+  private trainPlan():Parameters<typeof makeTrain>{
     const sim=this.sim
-    this.train=makeTrain(this.course.line.code,sim.destination,sim.plan.train?.number??'21S',this.course.line.stops,
-      {calls:sim.calls.map(st=>st.stop),type:sim.service})
+    return [this.course.line.code,sim.destination,sim.plan.train?.number??'21S',this.course.line.stops,
+      {calls:sim.calls.map(st=>st.stop),type:sim.service}]
+  }
+  private buildTrain(train=makeTrain(...this.trainPlan())){
+    this.train=train
     this.train.setInteriorCar(this.listenerCar)
     this.scene.add(...this.train.cars)
     for(const car of this.train.cars)car.traverse(o=>{
@@ -245,14 +331,42 @@ export class RailWorld {
     this.renderer.setSize(width,height,false);this.film.resize(width,height,quality!=='low',quality==='low'?0:4)
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix()
   }
-  updateSettings(){
-    this.day=lightingMode(prefs.light)
+  async prepareLight(choice:Preferences['light']){
+    const mode=lightingMode(choice)
+    const sky=mode==='day'?this.kit.sky:this.kit.darkSky
+    if(this.outside&&!sky){
+      await Promise.all([this.kit.loadSky(mode),this.prepareFacades(mode)])
+      // Present a frame between decoding the HDR and rebuilding the skyline.
+      await nextFrame()
+      await nextFrame()
+    }
+    return mode
+  }
+  private async prepareFacades(mode:LightMode){
+    if(!(this.scene.background instanceof T.Texture))return
+    await nextFrame()
+    if(this.closed)return
+    // Prepare only the new building materials while the sky is in flight.
+    const sample=this.city.prepare(mode)
+    if(!sample)return
+    try{
+      await this.film.prepare(this.scene,this.camera,sample.group)
+      for(const part of sample.group.children){
+        if(!(part instanceof T.Mesh)||!part.material.emissiveMap)continue
+        await nextFrame()
+        if(this.closed)return
+        this.renderer.initTexture(part.material.emissiveMap)
+      }
+    }finally{sample.dispose()}
+  }
+  updateSettings(mode=this.day){
+    this.day=mode
     this.reflectionAt=-1
     this.renderer.shadowMap.enabled=prefs.quality!=='low'
     this.resolution.reset()
     this.resize()
   }
-  private advance(){
+  private placeTrack(){
     const c=this.course,d=this.sim.position,key=Math.floor(d/len)
     if(key!==this.core){
       this.core=key
@@ -272,6 +386,10 @@ export class RailWorld {
         this.stations.set(s.index,station)
       }
     }
+  }
+  private advance(){
+    this.placeTrack()
+    const d=this.sim.position
     let budget=this.sim.elapsed>=this.nextPreparation
     for(const s of this.stations.values()){
       if(s.pending){
@@ -360,7 +478,7 @@ export class RailWorld {
       if(underground&&ray<=1)sky=Math.max(sky,smoothstep(-210,-42,ray))
     }
     const skyMap=light==='day'?this.kit.sky:this.kit.darkSky
-    this.scene.background=sky>0?skyMap:dark
+    this.scene.background=sky>0&&skyMap?skyMap:dark
     this.scene.backgroundIntensity=(nightTime?.022:twilight?.72:.64)*sky
     this.scene.backgroundBlurriness=0
     this.scene.environment=this.env!.texture

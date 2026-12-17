@@ -24,7 +24,7 @@ function verticalProfile(sim:Simulation){
   const current=c.frame(sim.position).y
   const dots=sim.calls.map(p=>'<circle cx="'+x(p.d)+'" cy="'+y(c.frame(p.d).y)+'" r="2.3" fill="#fff"/>').join('')
   return '<div class="profile"><div><b>'+tr('走行区間の高低差','Elevation profile')+'</b><span>'+tr('推定勾配','Est. grade')+' '+(grade>0?'+':'')+grade.toFixed(1)+'‰</span></div>'+
-    '<svg viewBox="0 0 320 53" role="img" aria-label="'+tr('駅の標高と推定勾配。高低差を強調した図です。','Station elevations and estimated grade. The vertical scale is exaggerated.')+'">'+
+    '<svg width="320" height="53" viewBox="0 0 320 53" role="img" aria-label="'+tr('駅の標高と推定勾配。高低差を強調した図です。','Station elevations and estimated grade. The vertical scale is exaggerated.')+'">'+
     '<path d="'+trace+'L316 53H4Z" fill="var(--route)" opacity=".13"/>'+
     '<path d="'+trace+'" stroke="var(--route)" stroke-width="1.8" stroke-linejoin="round" fill="none"/>'+dots+
     '<circle cx="'+x(sim.position)+'" cy="'+y(current)+'" r="4.25" fill="#0d1620" stroke="var(--route)" stroke-width="2.5"/></svg>'+
@@ -36,7 +36,7 @@ const labels:Record<Phase,[string,string]>={
   driving:['走行中','In motion'],stopped:['停車','Stopped'],opening:['ドア開扉中','Doors opening'],
   missed:['停止位置超過','Overshot stop'],end:['終点','Last stop']
 }
-const gauge=`<svg class="speed-scale" viewBox="0 0 164 110" aria-hidden="true">
+const gauge=`<svg class="speed-scale" width="164" height="110" viewBox="0 0 164 110" aria-hidden="true">
   <path id="gauge-bg" d="M 17,102 A 69,69 0 1 1 147,102" pathLength="100"/>
   <path id="gauge-fill" d="M 17,102 A 69,69 0 1 1 147,102" pathLength="100"/>
   ${Array.from({length:31},(_,i)=>{

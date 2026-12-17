@@ -72,8 +72,10 @@ export function networkFrom(data:Record<string,Pick<Line,'path'|'stops'>>):Netwo
     return [code,{code,name,en:en+' Line',operator,color,ink,max,accel,brake,home,train,model,stops,path,length:stops.at(-1)!.d}]
   }))
 }
-export async function loadNetwork():Promise<Network> {
-  return networkFrom(await (await fetch('/data/rail.json')).json())
+export async function loadNetwork(request?:Promise<Response|null>):Promise<Network> {
+  const response=await (request??fetch('/data/rail.json'))
+  if(!response?.ok)throw Error('Network data unavailable')
+  return networkFrom(await response.json())
 }
 
 export function segment<T>(path:T[],d:number,station:(x:T)=>number) {

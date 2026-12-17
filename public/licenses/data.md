@@ -52,6 +52,8 @@
 
 ## 地図とデータの利用条件
 
+配信用の `city11-delta.bin` と `city13-delta.bin` は、下記の市街地タイルの座標を差分で可逆圧縮したものです。同じ ODbL 1.0 が適用されます。元の `city11.bin` と `city13.bin` も同梱しています。
+
 地図は [OpenFreeMap](https://openfreemap.org/) のベクトルタイル、[OpenMapTiles](https://openmaptiles.org/) の地物区分を利用。街路・公園・水域を抽出し、独自の表示用に変換しました。© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。OSMに由来する加工データベース `city11.bin`、`city13.bin`、`courses.json`、`buildings.bin`、`sky.bin`、`riverside.bin` は [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) で提供します。追加資料由来の値の出典・加工方法は上記に記載しています。配布用の `dist/client/data` とソース版の `public/data` に機械可読な形で収録しています。各 .bin はgzip圧縮です。建物・河畔データはJSON、地図タイルは `scripts/basemap.py` に記したリトルエンディアンの16ビット列です。変換手順については [地図のデータ形式](../data/README.md) を参照してください。
 
 ## グラフィックと音

@@ -31,10 +31,10 @@ export class Surfaces{
   private items=new Map<string,Mat>()
   private copies=new Map<string,Mat>()
   private signUsers=new Map<string,number>()
-  private progress=0
-  stationEnv!:T.DataTexture
-  sky!:T.DataTexture
-  darkSky!:T.DataTexture
+  private skyJobs=new Map<'sky'|'darkSky',Promise<void>>()
+  stationEnv?:T.DataTexture
+  sky?:T.DataTexture
+  darkSky?:T.DataTexture
   facades!:T.Texture
   private released=false
   constructor(){
@@ -129,17 +129,45 @@ export class Surfaces{
       this.set(bump?'bumps':'ribs',new T.MeshStandardMaterial({map:texture,bumpMap:texture,bumpScale:.04,roughness:.49}))
     }
   }
-  async load(progress:(value:number)=>void,ginza=false){
+  private async environment(key:'stationEnv'|'sky'|'darkSky',name:string){
+    const map=await new HDRLoader().loadAsync('/materials/'+name+'.hdr')
+    if(this.released){map.dispose();return}
+    map.mapping=T.EquirectangularReflectionMapping
+    this[key]=this.keep(map)
+  }
+  loadStation(){return this.environment('stationEnv','dresden_station_night')}
+  loadSky(light:LightMode){
+    const key=light==='day'?'sky':'darkSky'
+    const existing=this.skyJobs.get(key)
+    if(existing)return existing
+    const job=this.environment(key,key==='sky'?'kloofendal_38d_partly_cloudy_puresky':'qwantani_dusk_1_puresky')
+      .catch(error=>{this.skyJobs.delete(key);throw error})
+    this.skyJobs.set(key,job)
+    return job
+  }
+  releaseStationSource(){
+    const map=this.stationEnv
+    if(!map)return
+    this.textures.delete(map);map.dispose();this.stationEnv=undefined
+  }
+  async load(options:{
+    progress:(value:number)=>void;prime:(key:string,texture:T.Texture)=>Promise<void>
+    ginza:boolean;outside:boolean;light:LightMode;finishes:Set<string>
+  }){
+    const {progress,prime,ginza,outside,light,finishes}=options
     const loader=new T.TextureLoader()
-    const hdr=new HDRLoader()
-    const step=()=>progress(++this.progress/(ginza?30:29))
-    const environment=async(key:'stationEnv'|'sky'|'darkSky',name:string)=>{
-      const map=this.keep(await hdr.loadAsync('/materials/'+name+'.hdr'))
-      map.mapping=T.EquirectangularReflectionMapping
-      this[key]=map;step()
-    }
+    // The ballast in way.ts is only used on outdoor tracks other than G.
+    const materials=Object.entries(names).filter(([key])=>{
+      if(key==='stone')return outside&&!ginza
+      if(key==='tile'||key==='porcelain')return finishes.has(key)
+      return true
+    })
+    const total=materials.length*3+1+Number(ginza)+(outside?2:0)
+    let done=0
+    const step=()=>{if(!this.released)progress(++done/total)}
     const print=async()=>{
       const img=this.keep(await loader.loadAsync('/art/posters.png'))
+      if(this.released)return
       img.colorSpace=T.SRGBColorSpace;img.anisotropy=8
       for(let n=0;n<4;n++){
         const t=this.keep(img.clone())
@@ -150,6 +178,7 @@ export class Surfaces{
     }
     await Promise.all([
       ginza?loader.loadAsync('/art/boulevard.png').then(tex=>{
+        if(this.released){tex.dispose();return}
         tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8
         this.sign('street-print',tex,.57)
         for(const amber of [false,true]){
@@ -172,16 +201,18 @@ export class Surfaces{
         }
         step()
       }):undefined,
-      environment('stationEnv','dresden_station_night'),environment('sky','kloofendal_38d_partly_cloudy_puresky'),
-      environment('darkSky','qwantani_dusk_1_puresky'),print(),
-      loader.loadAsync('/art/facades.png').then(tex=>{
+      print(),
+      outside?this.loadSky(light).then(step):undefined,
+      outside?loader.loadAsync('/art/facades.png').then(tex=>{
+        if(this.released){tex.dispose();return}
         tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;this.facades=this.keep(tex);step()
-      }),
-      ...Object.entries(names).map(async([key,name])=>{
+      }):undefined,
+      ...materials.map(async([key,name])=>{
         const [map,normalMap,roughnessMap]=await Promise.all(['Diffuse','nor_gl','Rough'].map(async type=>{
           const tex=this.keep(await loader.loadAsync('/materials/'+name+'_'+type+'.jpg'))
           tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=type==='Diffuse'?8:4
           if(type==='Diffuse')tex.colorSpace=T.SRGBColorSpace
+          if(!this.released)await prime(key,tex)
           step();return tex
         }))
         const glossy=['granite','tile','porcelain'].includes(key)
@@ -191,6 +222,7 @@ export class Surfaces{
         }))
       })
     ])
+    if(this.released)return
     // The faces of instanced moulded parts are far smaller than one metre.
     // Sample in local object metres to avoid stretching a full concrete slab
     // over one clamp, sleeper or steel post.
@@ -233,6 +265,7 @@ export class Surfaces{
   }
   dispose(){
     this.released=true
+    this.skyJobs.clear()
     for(const m of [...this.items.values(),...this.copies.values()])m.dispose()
     for(const t of this.textures)t.dispose()
     this.items.clear();this.copies.clear();this.textures.clear();this.signUsers.clear()

@@ -214,12 +214,27 @@ export class Film {
     target.viewport.set(0,0,target.width,target.height)
     return target.texture
   }
-  prepare(scene:T.Scene,camera:T.PerspectiveCamera){
+  preparePasses(camera:T.Camera,pmrem:T.PMREMGenerator){
+    // Start linking the post-processing programs while textures are in flight.
+    // Compile each pass for its actual output color space.
+    const r=this.renderer,old=r.getRenderTarget()
+    const geometry=new T.PlaneGeometry(2,2)
+    try{
+      r.setRenderTarget(this.a)
+      pmrem.compileEquirectangularShader()
+      if(this.hdr&&this.high)pmrem.compileCubemapShader()
+      const passes=this.high?[this.glow,this.gauss,this.contact]:[this.glow,this.gauss]
+      r.compile(new T.Mesh(geometry,passes),camera)
+      r.setRenderTarget(null)
+      r.compile(new T.Mesh(geometry,this.result),camera)
+    }finally{r.setRenderTarget(old);geometry.dispose()}
+  }
+  prepare(scene:T.Scene,camera:T.PerspectiveCamera,objects:T.Object3D=scene){
     // Match the linear offscreen target. Compiling on the default sRGB
     // framebuffer creates a second, unused material variant.
     const renderer=this.renderer,previous=renderer.getRenderTarget()
     renderer.setRenderTarget(this.main)
-    try{return renderer.compileAsync(scene,camera)}
+    try{return renderer.compileAsync(objects,camera,scene)}
     finally{renderer.setRenderTarget(previous)}
   }
   render(scene:T.Scene,camera:T.PerspectiveCamera){

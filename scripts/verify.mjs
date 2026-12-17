@@ -85,6 +85,7 @@ async function checkPreview(dist){
     const checks={}
     for(const [name,args] of Object.entries({
       cab:['scripts/test-cab.mjs'],smoke:['scripts/smoke.mjs','--offline'],
+      loading:['scripts/test-loading.mjs'],
       mascon:['scripts/test-mascon.mjs'],operations:['scripts/test-operations.mjs'],ride:['scripts/measure-ride.mjs']
     })){
       try{checks[name]=await execute(name,args,root,{PORT,VERIFY_DIR:out})}
@@ -101,7 +102,7 @@ try{
   await stage('unit-tests',()=>browserOnly?skipped('browser-only'):execute('unit-tests',[npm,'test']))
   const built=await stage('build',async()=>{
     scratch=await mkdtemp(join(out,'workspace-'))
-    for(const file of [...inputs,'scripts/build.mjs'])await cp(file,join(scratch,file),{recursive:true})
+    for(const file of [...inputs,'scripts/build.mjs','scripts/city-data.mjs'])await cp(file,join(scratch,file),{recursive:true})
     return execute('build',[npm,'run','build'],scratch)
   })
   await stage('browser-tests',()=>built?checkPreview(join(scratch,'dist')):skipped('build failed'))

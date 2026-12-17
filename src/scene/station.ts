@@ -5,6 +5,7 @@ import {gapAt,gateOfTunnel,proportions} from './way.ts'
 import {type Network,clamp} from '../lines.ts'
 import type {Surfaces} from './materials.ts'
 import {signs,type BoardService} from './signs.ts'
+import {stationStyle} from './finishes.ts'
 
 const themes:Record<string,[number,number,number,number]>={
  // tile, trim, lower dado, ceiling
@@ -57,6 +58,7 @@ export class Station {
   private readonly stacked:boolean
   private readonly elevated:boolean
   private readonly metal:boolean
+  private readonly finish:ReturnType<typeof stationStyle>['wall']
   private readonly seed:number
   private readonly group:T.Group
   private last=0
@@ -68,11 +70,11 @@ export class Station {
     this.seed=st.i*23+c.line.code.charCodeAt(0)*31
     this.palette=landmarks[st.stop.code]??themes[c.line.code]
     this.stacked=st.layout==='stacked'
-    this.luxury=['銀座','表参道','日本橋','三越前','六本木','日比谷','大手町','新宿三丁目','東京'].includes(st.stop.name)
-    this.historic=['浅草','田原町','稲荷町','上野','門前仲町','浅草橋'].includes(st.stop.name)
-    this.shibuya=st.stop.code==='G01'
+    const style=stationStyle(c.line.code,st)
+    this.luxury=style.luxury;this.historic=style.historic;this.shibuya=style.shibuya
+    this.finish=style.wall
     this.elevated=st.outside
-    this.metal=['H','M','Z','E','N','I'].includes(c.line.code)
+    this.metal=style.metal
     this.gap=gapAt(c,st.d)
     this.edge=st.edge
     this.floor=this.t.floor-.026
@@ -86,7 +88,7 @@ export class Station {
     // PBR channels on separate frames instead of making the first platform
     // draw upload them along with all the new vertex buffers.
     if(renderer){
-      const finish=kit.material(this.wallFinish())
+      const finish=kit.material(this.finish)
       if(finish instanceof T.MeshStandardMaterial){
         for(const source of [finish.map,finish.normalMap,finish.roughnessMap])
           if(source)this.jobs.push(()=>renderer.initTexture(source))
@@ -115,9 +117,6 @@ export class Station {
   get pending(){return this.jobs.length>0}
   prepare(immediate=false){
     do{this.jobs.shift()?.()}while(immediate&&this.jobs.length)
-  }
-  private wallFinish(){
-    return this.luxury?'porcelain':this.historic?'tile':this.metal?'cement':'tile'
   }
   private platform(){
     const {batch:b,a,z,wall,farWall,side,gap,y,floor:f,st,edge:e}=this
@@ -157,7 +156,7 @@ export class Station {
     else {apron(wall,-e);if(!this.stacked)apron(gap+e,farWall)}
     b.sweep('bed',a,z,[[wall,-.41],[farWall,-.41]],0x4f4e4c,2.8)
     const ginza=st.stop.code==='G09',kyobashi=st.stop.code==='G10'
-    const wallMat=this.wallFinish()
+    const wallMat=this.finish
     for(const [x,sign] of [[wall,1],[farWall,-1]]){
       const high=this.elevated?(this.shibuya?1.68:f+1.63):y
       const finish=landmarks[st.stop.code]?tiles:this.luxury?0xb8c1ce:tiles

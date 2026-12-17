@@ -2,6 +2,7 @@ import { CanvasTexture, LinearFilter, SRGBColorSpace } from 'three'
 import {displayCode,displayLine,displayText,drawMark,drawOperator} from '../identity.ts'
 import {isEnglish,place,serviceEnglish,serviceType,tr} from '../i18n.ts'
 import {emergency,fullPower,notchCode} from '../mascon.ts'
+import {finishNow} from '../preparation.ts'
 import type { TrainSpec } from './fleet'
 import type { Rect } from './geometry'
 
@@ -122,7 +123,7 @@ function carriageAds(ctx:Ctx,texture:CanvasTexture){
   texture.addEventListener('dispose',()=>{released=true})
   void preloadTrainAds().then(()=>{if(!released&&ads)paint(ads)}).catch(error=>console.warn(error))
 }
-function decals(spec:TrainSpec,destination:string,service:string,stops:readonly StopLabel[],run:RunLabels|undefined,code:string) {
+function* decals(spec:TrainSpec,destination:string,service:string,stops:readonly StopLabel[],run:RunLabels|undefined,code:string) {
   const {ctx:c,texture}=sheet(2048,3328,run?.lowDetail?.5:1)
   const st=stops.find(s=>s.name===destination)
   const line=linePalette[spec.code], route=displayLine(code), name=route.name
@@ -153,6 +154,7 @@ function decals(spec:TrainSpec,destination:string,service:string,stops:readonly 
     text(c,route.operatorEn,248,91,21,'#344651',600,235)
   })
   if(run?.lowDetail)return {texture,repaintCab:()=>{}}
+  yield .04
   draw(c,A.line,'#f9fafa',()=>{
     badge(c,code,66,96,56,line)
     text(c,name,239,76,44,'#273d54',700,190)
@@ -167,6 +169,7 @@ function decals(spec:TrainSpec,destination:string,service:string,stops:readonly 
     text(c,'ドアにご注意',127,250,28,'#132945')
     text(c,'Mind the doors',127,288,23,'#132945')
   })
+  yield .08
   draw(c,A.map,'#fffdf9',(w,h)=>{
     block(c,0,0,w,42,'#192b43')
     text(c,name+'   駅のご案内    /    LINE GUIDE',w/2,22,23)
@@ -186,6 +189,7 @@ function decals(spec:TrainSpec,destination:string,service:string,stops:readonly 
     block(c,0,h-26,w,26,'#e9e8ea')
     text(c,(stops[0]?.name||name)+'     ⇄     '+(stops.at(-1)?.name||destination),320,h-13,16,'#333948')
   })
+  yield .12
   draw(c,A.access,'#096ab6',()=>{
     text(c,'♿',82,93,112)
     text(c,'優先席',256,70,51)
@@ -219,11 +223,13 @@ function decals(spec:TrainSpec,destination:string,service:string,stops:readonly 
     text(c,'おやめください',212,118,40,'#162534')
     text(c,'Please do not rush.',212,180,26,'#344357',500)
   })
+  yield .16
   const repaintCab=()=>{
     cabPrints(c,spec,destination,service,stops,run,code)
     texture.needsUpdate=true
   }
   repaintCab()
+  yield .20
   carriageAds(c,texture)
   return {texture,repaintCab}
 }
@@ -382,8 +388,11 @@ function speedDial(c:Ctx,speed:number,notch:number,old:boolean,limit:number) {
   }
   text(c,brake?tr('ブレーキ','BRAKE'):power?tr('力 行','POWER'):tr('惰 行','COAST'),442,310,isEnglish()?20:17,'#c8deeb',700,108)
 }
-export function printing(spec:TrainSpec,destination:string,service:string,stops:readonly StopLabel[],run?:RunLabels,code=spec.code) {
-  const {texture:atlas,repaintCab}=decals(spec,destination,service,stops,run,code)
+export function printing(...args:Parameters<typeof preparePrints>){
+  return finishNow(preparePrints(...args))
+}
+export function* preparePrints(spec:TrainSpec,destination:string,service:string,stops:readonly StopLabel[],run?:RunLabels,code=spec.code) {
+  const {texture:atlas,repaintCab}=yield* decals(spec,destination,service,stops,run,code)
   const {ctx:c,texture:display}=sheet(1152,512,run?.lowDetail?.125:1)
   display.minFilter=LinearFilter
   display.generateMipmaps=false
