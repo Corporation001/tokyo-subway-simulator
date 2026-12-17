@@ -8,6 +8,13 @@ import { lineList, stationRows, trainRows } from '../src/dialogs.ts'
 import { basis, jstatus, rowText } from '../src/ui.ts'
 import { destinationName, typeName } from '../server/rail.mjs'
 import { localSchedule } from '../server/timetable.mjs'
+
+test('the version in the page and credits matches the package', () => {
+  const {version} = JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'))
+  const html = readFileSync(new URL('../index.html',import.meta.url),'utf8')
+  assert.ok(html.includes('<meta name="application-version" content="'+version+'">'))
+})
+
 const net = networkFrom(JSON.parse(readFileSync(new URL('../public/data/rail.json',import.meta.url))))
 const before = JSON.stringify(net)
 const japanese = /[ぁ-んァ-ヶ一-龯]/

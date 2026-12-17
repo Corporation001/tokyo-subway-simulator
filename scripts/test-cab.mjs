@@ -17,7 +17,8 @@ const [{output}]=await build({
       import '@fontsource/barlow-condensed/600.css'
       export {printing,preloadTrainAds,placard,screen} from './src/train/printing.ts'
       export {loadNetwork} from './src/lines.ts'
-      export {setLanguage} from './src/i18n.ts'
+      export {setLanguage,serviceType} from './src/i18n.ts'
+      export {departures} from './src/services.ts'
       export {displayCode,displayLine} from './src/identity.ts'
     `:null
   }],
@@ -38,7 +39,7 @@ try {
   await page.addStyleTag({content:output.find(file=>file.type==='asset').source})
   await page.addScriptTag({content:output.find(file=>file.type==='chunk').code})
   const {errors,summary,trace}=await page.evaluate(async verbose=>{
-    const {printing,preloadTrainAds,placard,screen,loadNetwork,setLanguage,displayCode,displayLine}=cabFixture
+    const {printing,preloadTrainAds,placard,screen,loadNetwork,setLanguage,displayCode,displayLine,departures,serviceType}=cabFixture
     const lines=Object.values(await loadNetwork())
     const stops=lines.flatMap(line=>line.stops)
     const [,inter,barlow,noto]=await Promise.all([
@@ -53,7 +54,7 @@ try {
     const panels=['cabStrip','status','driver','breakers','runSheet','notch','turnLabel','buttonLabel','lockLabel','safety','register']
     const monitors=['speed','consist']
     const errors=[],trace=[],draws=[]
-    const summary={lines:lines.length,stops:stops.length,frames:0,labels:0,mostCompressed:{}}
+    const summary={lines:lines.length,stops:stops.length,frames:0,fastRuns:0,labels:0,mostCompressed:{}}
     const check=(ok,msg)=>{if(!ok&&errors.length<30)errors.push(msg)}
     const ctx=CanvasRenderingContext2D.prototype
     // Remember the most recent label backing (buttons, indicators, timetable rows).
@@ -183,10 +184,40 @@ try {
       reverse.atlas.dispose()
       reverse.display.dispose()
     }
+    for(const line of lines)for(const dir of [1,-1]){
+      const seen=new Set(),starts=[...line.stops.keys()]
+      if(dir===-1)starts.reverse()
+      for(const start of starts)for(const run of departures(line,start,dir).slice(1)){
+        if(seen.has(run.id))continue
+        seen.add(run.id)
+        summary.fastRuns++
+        const calls=run.stopIndices.map(i=>line.stops[i])
+        setLanguage('ja')
+        const printer=printing(line.train,calls.at(-1).name,'21S',line.stops,{type:run.type,calls},line.code)
+        for(const lang of ['ja','en']){
+          if(lang==='en'){
+            setLanguage(lang)
+            printer.refreshLanguage()
+            printer.update(0,-3,0,1,calls[0].name,true,line.max)
+          }
+          const label=s=>lang==='en'?s.en:s.name
+          const tag=[line.code,dir,run.id,lang].join(' ')
+          const {runSheet}=inspect(printer,tag,lang,true)
+          const codes=line.stops.map(s=>displayCode(s.code))
+          check(runSheet.filter(s=>codes.includes(s)).join()===calls.map(s=>displayCode(s.code)).join(),tag+' pass list')
+          check(runSheet.some(row=>row.includes(serviceType(run.type))),tag+' service not on sheet')
+          printer.update(51,0,0,0,calls[1].name,false,line.max)
+          const {consist}=inspect(printer,tag,lang)
+          check(consist.includes(label(calls[1])),tag+' next scheduled stop')
+        }
+        printer.atlas.dispose();printer.display.dispose()
+      }
+    }
     return {errors,summary,trace}
   },process.argv.includes('--trace'))
   if(trace.length)console.log(trace.join('\n'))
   console.log(summary)
   assert.equal(summary.lines,14)
+  assert.equal(summary.fastRuns,19)
   assert.deepEqual(errors,[])
 } finally { await browser.close() }

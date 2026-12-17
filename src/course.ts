@@ -48,6 +48,7 @@ export class Course {
   private curves:Float32Array
   private speed:Float32Array
   private advisory:Float32Array
+  private throughAdvisory?:Float32Array
   private tunnels:Uint8Array
   constructor(line:Line,dir:Dir,tracks:Tracks) {
     this.line=line;this.dir=dir
@@ -149,7 +150,29 @@ export class Course {
   private ix(d:number){return clamp(Math.round((d+margin)/STEP),1,this.x.length-2)}
   limit(d:number){return this.speed[this.ix(d)]}
   tunnel(d:number){return !!this.tunnels[this.ix(d)]}
-  suggested(d:number){return this.advisory[this.ix(d)]}
+  suggested(d:number,through=false){
+    const table=through?(this.throughAdvisory??=this.throughSpeeds()):this.advisory
+    return table[this.ix(d)]
+  }
+  private throughSpeeds(){
+    // On a non-stop leg a second bend may be under the leading car before
+    // the last car clears the first. Use the lowest advisory along the train.
+    // A rolling minimum keeps setup linear and each simulation step constant.
+    const guide=this.advisory,n=guide.length,radius=Math.ceil(this.halfTrain/STEP)
+    const result=new Float32Array(n),queue=new Int32Array(n)
+    let first=0,end=0,ahead=0
+    for(let i=0;i<n;i++){
+      while(ahead<n&&ahead<=i+radius){
+        while(end>first&&guide[queue[end-1]]>=guide[ahead])end--
+        queue[end++]=ahead++
+      }
+      while(queue[first]<i-radius)first++
+      const limit=guide[queue[first]]
+      // Let the target rise at a comfortable 0.45 m/s² after a restriction.
+      result[i]=i===0?limit:Math.min(limit,Math.sqrt((result[i-1]/3.6)**2+2*.45*STEP)*3.6)
+    }
+    return result
+  }
   curvature(d:number){return this.curves[this.ix(d)]}
   grade(d:number){const i=this.ix(d);return (this.y[i+1]-this.y[i-1])/(2*STEP)}
   frame(d:number):Frame{

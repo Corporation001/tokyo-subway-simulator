@@ -2,7 +2,8 @@ import type { Line } from './lines.ts'
 import type { Simulation, EventName } from './simulation.ts'
 
 type Listener = 'cab' | 'passenger' | 'window' | 'exterior' | 'front'
-type Command = ReturnType<typeof acousticFrame> | { type:'event'; name:EventName; at:number; side:number } | { type:'dispose' }
+type Command = ReturnType<typeof acousticFrame> | { type:'event'; name:EventName; at:number; side:number; doors:number }
+  | { type:'notch'; notch:number } | { type:'horn'; held:boolean } | { type:'dispose' }
 type Fallback = {
   receive:(command:Command)=>void
   render:(left:Float32Array, right:Float32Array, offset:number, size:number)=>void
@@ -22,14 +23,15 @@ export function acousticFrame(sim:Simulation, camera:Listener, paused:boolean, v
   const station = Math.max(0, Math.min(1, (25 - clearance) / 36))
   const curve = (course.curvature(centre - 5) + 2 * course.curvature(centre) + course.curvature(centre + 5)) * .25
   const drive = sim.phase === 'driving' && sim.mode === 'drive'
-  const traction = Math.max(0, drive ? sim.notch / 5 : sim.accel * 3.6 / course.line.accel)
+  const available = sim.driverAssist ? sim.powerLimit : 1
+  const traction = Math.max(0, drive ? Math.min(available, sim.notch / 5) : sim.accel * 3.6 / course.line.accel)
   const braking = Math.max(0, drive ? -sim.notch / 8 : -sim.accel * 3.6 / course.line.brake)
   return {
     type:'frame' as const, at:sim.elapsed, speed:sim.speed, position:centre, camera,
     half:course.halfTrain, earOffset:ear - sim.position, passing,
     rate, paused, volume, station, clearance, tunnel:Number(course.tunnel(ear)), curve,
     power:Math.min(1, traction), brake:Math.min(1.3, Math.max(braking, sim.autoBraking ? -sim.accel : 0)),
-    side:nearest.side, doors:sim.doors, drive, notch:sim.notch,
+    side:nearest.side, doors:sim.doors, manual:sim.mode === 'drive',
   }
 }
 
@@ -119,9 +121,19 @@ export class RailAudio {
   }
   event(name:EventName, sim:Simulation) {
     if (!this.ctx || this.abort.signal.aborted) return
-    const msg:Command = { type:'event', name, at:sim.elapsed, side:sim.current.side }
+    const msg:Command = { type:'event', name, at:sim.elapsed, side:sim.current.side, doors:sim.doors }
     if (this.post) this.post(msg)
     else if (this.cues.length < 12) this.cues.push(msg)
+  }
+  notch(sim:Simulation) {
+    // Immediate feedback for accepted input. Never replay it after loading or resume.
+    if (sim.mode !== 'drive' || this.ctx?.state !== 'running' || !this.latest?.volume || this.latest.paused) return
+    this.post?.({ type:'notch', notch:sim.notch })
+  }
+  horn(held:boolean) {
+    // Always forward releases, even when the context is temporarily suspended.
+    if (held && (this.ctx?.state !== 'running' || !this.latest?.manual || !this.latest.volume || this.latest.paused)) return
+    this.post?.({ type:'horn', held })
   }
   dispose() {
     if (this.abort.signal.aborted) return

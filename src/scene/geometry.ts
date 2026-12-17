@@ -4,10 +4,10 @@ import type {Surfaces} from './materials.ts'
 export const PI=Math.PI, HALF=PI/2
 export type Shade=string|number|T.Color
 export type ProfilePoint=[x:number,y:number,brightness?:number]
-export type Instance=[T.Matrix4,T.Color]
 type Buffer={p:number[],uv:number[],c:number[],i:number[]}
-type Collection={shape:T.BufferGeometry;material:T.Material;instances:Instance[]}
+type Collection={shape:T.BufferGeometry;material:T.Material;matrices:number[];colors:number[]}
 const white=new T.Color(0xffffff)
+const instanceColor=new T.Color(),rodMatrix=new T.Matrix4()
 const yAxis=new T.Vector3(0,1,0)
 const unitBox=new T.BoxGeometry()
 const unitTube=new T.CylinderGeometry(.5,.5,1,10,1)
@@ -31,6 +31,7 @@ export class Batch{
   private meshes=new Map<string,Buffer>()
   private ownGeometry:T.BufferGeometry[]=[]
   private instances:T.InstancedMesh[]=[]
+  private slideAxes?:Float32Array[]
   private translation=0
   private signs?:Set<string>
   ownSign(key:string){
@@ -59,10 +60,13 @@ export class Batch{
     const hash=shape.id+'-'+key
     let col=this.collections.get(hash)
     if(!col){
-      col={shape,material:this.kit.material(key),instances:[]}
+      col={shape,material:this.kit.material(key),matrices:[],colors:[]}
       this.collections.set(hash,col)
     }
-    col.instances.push([matrix.clone(),new T.Color(color)])
+    // Pack values immediately. Track fittings otherwise keep thousands of
+    // short-lived Matrix4 / Color objects alive until the batch is finished.
+    matrix.toArray(col.matrices,col.matrices.length)
+    instanceColor.set(color).toArray(col.colors,col.colors.length)
   }
   box(key:string,d:number,x:number,y:number,w:number,h:number,l:number,c:Shade=white,ry=0,rx=0,rz=0){
     this.place(unitBox,key,d,x,y,w,h,l,c,ry,rx,rz)
@@ -83,7 +87,7 @@ export class Batch{
     quat.setFromUnitVectors(yAxis,axis.normalize())
     tmpVec.addVectors(a,b).multiplyScalar(.5)
     tmpScale.set(width||2*r,len,2*r)
-    this.add(width?unitBox:unitTube,key,new T.Matrix4().compose(tmpVec,quat,tmpScale),color)
+    this.add(width?unitBox:unitTube,key,rodMatrix.compose(tmpVec,quat,tmpScale),color)
   }
   pipe(key:string,start:number,end:number,x:number,y:number,r:number,color:Shade=white){
     this.rod(key,this.coord(start,x,y),this.coord(end,x,y),r,color)
@@ -112,11 +116,12 @@ export class Batch{
     }
   }
   finish(){
-    for(const {shape,material,instances} of this.collections.values()){
-      const mesh=new T.InstancedMesh(shape,material,instances.length)
+    for(const {shape,material,matrices,colors} of this.collections.values()){
+      const mesh=new T.InstancedMesh(shape,material,matrices.length/16)
       mesh.receiveShadow=material instanceof T.MeshStandardMaterial
       mesh.castShadow=mesh.receiveShadow&&!material.transparent
-      instances.forEach(([m,c],idx)=>{mesh.setMatrixAt(idx,m);mesh.setColorAt(idx,c)})
+      mesh.instanceMatrix.array.set(matrices)
+      mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(colors),3)
       mesh.computeBoundingSphere()
       this.instances.push(mesh)
       this.group.add(mesh)
@@ -139,19 +144,31 @@ export class Batch{
   }
   /** Translate all of a gate's leaves along their local Z axes. */
   slide(distance:number){
-    const delta=distance-this.translation
-    if(Math.abs(delta)<.00001)return
+    if(distance===this.translation)return
+    // Repeatedly adding small deltas to a Float32 world position can
+    // move a leaf by centimetres after a reversal. Store the closed
+    // position and the unit direction once, only for moving parts.
+    this.slideAxes??=this.instances.map(mesh=>{
+      const a=mesh.instanceMatrix.array,axes=new Float32Array(mesh.count*4)
+      for(let j=0,k=0;j<a.length;j+=16,k+=4){
+        const length=Math.hypot(a[j+8],a[j+10])||1
+        axes[k]=a[j+12];axes[k+1]=a[j+14]
+        axes[k+2]=a[j+8]/length;axes[k+3]=a[j+10]/length
+      }
+      return axes
+    })
     this.translation=distance
-    for(const mesh of this.instances){
-      const values=mesh.instanceMatrix.array
-      for(let j=0;j<values.length;j+=16){
-        const k=delta/Math.hypot(values[j+8],values[j+10])
-        values[j+12]-=k*values[j+8];values[j+14]-=k*values[j+10]
+    for(let i=0;i<this.instances.length;i++){
+      const mesh=this.instances[i],a=mesh.instanceMatrix.array,axes=this.slideAxes[i]
+      for(let j=0,k=0;j<a.length;j+=16,k+=4){
+        a[j+12]=axes[k]-distance*axes[k+2]
+        a[j+14]=axes[k+1]-distance*axes[k+3]
       }
       mesh.instanceMatrix.needsUpdate=true
     }
   }
   dispose(){
+    this.slideAxes=undefined
     this.group.removeFromParent()
     this.signs?.forEach(key=>this.kit.dropSign(key));this.signs?.clear()
     this.instances.forEach(m=>m.dispose())

@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#0c1017">
+    <meta name="application-version" content="1.2.0">
     <title>東京の地下鉄シミュレーター ｜ 非公式・個人制作</title>
     <meta name="robots" content="noindex, nofollow">
     <meta name="referrer" content="no-referrer">
@@ -14,10 +15,16 @@
     <meta property="og:locale" content="ja_JP">
     <link rel="icon" href="/mark.svg">
     <link rel="preload" href="/data/rail.json" as="fetch" crossorigin>
-    <style>html,body{background:#0c1017;margin:0;color:white}#boot{position:fixed;inset:0;display:grid;place-items:center}#boot img{width:56px}</style>
+    <style>
+      html,body{background:#0c1017;margin:0;color:white}
+      #boot{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;padding:16px;text-align:center;font:16px/1.6 system-ui,sans-serif}
+      #boot img{width:56px}#boot a{color:#ffc765}
+      #boot .retry{position:absolute;top:calc(50% + 58px);visibility:hidden;animation:retry 0s 12s forwards}
+      @keyframes retry{to{visibility:visible}}
+    </style>
   </head>
   <body>
-    <main id="app"><div id="boot"><img src="/mark.svg" alt="読み込み中"></div></main>
+    <main id="app"><div id="boot"><img src="/mark.svg" alt="読み込み中"><a class="retry" href="">再読み込み / Reload</a></div></main>
     <noscript>シミュレーターの実行には JavaScript を有効にしてください。 Enable JavaScript to run the simulator.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>

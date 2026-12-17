@@ -15,12 +15,16 @@ export type CameraType='cab'|'passenger'|'window'|'exterior'|'front'
 
 import {loadTracks,Course} from './course.ts'
 import {Simulation} from './simulation.ts'
+import {stationRun} from './services.ts'
 import {RailWorld} from './scene/world.ts'
 import {RailAudio} from './audio.ts'
 import {Hud,views} from './hud.ts'
+import {bindDriveInput} from './drive-input.ts'
+import {emergency,fullPower,notchStep} from './mascon.ts'
 import {$,prefs,toast,savePrefs} from './ui.ts'
 import {tr} from './i18n.ts'
 import './hud.css'
+import './mascon.css'
 
 /** Own one local copy of a service. A later live observation must never
  * teleport a player or silently change their braking distance. */
@@ -43,9 +47,10 @@ export class Game {
   private rate=1
   private lastUiTime=0
   private lastObservation=-500
-  private lastCamera=0
-  private block=0
-  private hold=0
+  private repeatKey=''
+  private lastStep=0
+  private releaseControl=()=>{}
+  private hornOwner?:number|string
   private quality=prefs.quality
   private light=prefs.light
   constructor(net:Network,plan:Journey,mode:Mode,audio:AudioContext|undefined,host:Host){
@@ -113,30 +118,40 @@ export class Game {
     const signal=this.abort.signal
     const resize=()=>{this.world.resize();if(this.stage!=='loading')this.world.render()}
     window.addEventListener('resize',resize,{signal})
-    window.addEventListener('keyup',e=>this.keys.delete(e.code),{signal})
-    window.addEventListener('blur',()=>{this.keys.clear();this.clearRepeat()},{signal})
-    window.addEventListener('pointerup',this.clearRepeat,{signal})
-    window.addEventListener('pointercancel',this.clearRepeat,{signal})
+    window.addEventListener('keyup',e=>{
+      this.keys.delete(e.code)
+      if(e.code===this.repeatKey)this.repeatKey=''
+      if(e.code===this.hornOwner)this.stopHorn()
+    },{signal})
+    this.game.addEventListener('pointerdown',e=>{
+      const horn=(e.target as HTMLElement).closest<HTMLElement>('#horn')
+      if(!horn||e.button!==0||this.hornOwner!==undefined)return
+      e.preventDefault()
+      horn.setPointerCapture(e.pointerId)
+      this.startHorn(e.pointerId)
+    },{signal})
+    const release=(e:PointerEvent)=>{if(this.hornOwner===e.pointerId)this.stopHorn()}
+    window.addEventListener('pointerup',release,{signal})
+    window.addEventListener('pointercancel',release,{signal})
+    this.game.addEventListener('lostpointercapture',release,{signal})
+    window.addEventListener('blur',()=>this.clearInput(),{signal})
+    this.releaseControl=bindDriveInput(this.game,signal,
+      ()=>this.stage==='on'&&this.sim.canSetNotch?this.sim.notch:null,
+      n=>{this.repeatKey='';this.setNotch(n)},
+      (x,y)=>this.world.gripStops(x,y))
     this.game.addEventListener('click',e=>{
       const button=(e.target as HTMLElement).closest<HTMLButtonElement>('button')
       if(!button||button.disabled)return
       button.blur()
       const {act,view}=button.dataset
+      if(act==='horn'){
+        if(e.detail===0&&this.hornOwner===undefined){this.startHorn('click');this.stopHorn()}
+        return
+      }
       if(view)this.view(view as CameraType)
-      if(act&&(!this.block||performance.now()-this.block>260||!['brake','power'].includes(act)))this.action(act)
-    },{signal})
-    this.game.addEventListener('pointerdown',e=>{
-      const btn=(e.target as HTMLElement).closest<HTMLButtonElement>('button')
-      const act=btn?.dataset.act
-      if(btn?.disabled||!act||!['brake','power'].includes(act))return
-      this.clearRepeat()
-      this.hold=window.setTimeout(()=>{
-        const repeat=()=>{
-          this.block=performance.now();this.action(act)
-          this.hold=window.setTimeout(repeat,135)
-        }
-        repeat()
-      },305)
+      // The pointer path already stepped on press. Keep keyboard and AT clicks.
+      if(e.detail>0&&(act==='brake'||act==='power'||act==='emergency'))return
+      if(act)this.action(act)
     },{signal})
     this.game.addEventListener('contextmenu',e=>e.preventDefault(),{signal})
     $('#view').addEventListener('webglcontextlost',e=>{
@@ -144,12 +159,35 @@ export class Game {
       toast(tr('3D 描画を中断しました。再開できない場合は、設定を軽量にしてやり直してください。','3D rendering stopped. If you can’t resume, lower the graphics quality in Settings and restart your trip.'),7000)
     },{signal})
   }
-  private clearRepeat=()=>{window.clearTimeout(this.hold);this.hold=0}
+  private startHorn(owner:number|string){
+    if(this.stage!=='on'||this.sim.mode!=='drive'||this.hornOwner!==undefined)return
+    this.hornOwner=owner
+    this.audio.horn(true)
+    $('#horn',this.game).setAttribute('aria-pressed','true')
+  }
+  private stopHorn(){
+    if(this.hornOwner===undefined)return
+    this.hornOwner=undefined
+    this.audio.horn(false)
+    $('#horn',this.game).setAttribute('aria-pressed','false')
+  }
+  private clearInput(){
+    this.keys.clear();this.repeatKey='';this.releaseControl();this.stopHorn()
+  }
+  private setNotch(n:number){
+    if(this.stage==='on'&&this.sim.setNotch(n)){
+      this.audio.notch(this.sim)
+      this.hud.update(this.rate)
+    }
+  }
   private view(mode:CameraType){
+    this.stopHorn()
+    this.releaseControl()
     this.world.switchTo(mode);this.hud.view(mode,this.world.car);this.keys.clear();this.playAudio()
   }
   private speed(){this.rate=this.rate===1?2:this.rate===2?4:1;this.hud.update(this.rate)}
   private swap(){
+    this.clearInput()
     const s=this.sim
     s.switchMode();this.hud.mode();this.view(s.mode==='ride'?'passenger':'cab')
     this.hud.update(this.rate)
@@ -162,14 +200,14 @@ export class Game {
       case 'exit':this.host.back();return
       case 'chart':
         if(this.stage==='on'){
-          this.stage='chart';this.keys.clear();this.clearRepeat();this.playAudio()
+          this.stage='chart';this.clearInput();this.playAudio()
           this.host.chart(s.course.line,s.course.chainage(s.position),s.course.dir)
         }
         return
       case 'line':this.route();return
       case 'route-close':this.resume();return
       case 'restart':this.host.restart(s.mode,this.plan);return
-      case 'turn':this.host.restart(s.mode,{line:this.plan.line,start:s.final.i,dir:this.plan.dir===1?-1:1});return
+      case 'turn':this.host.restart(s.mode,stationRun(this.plan.line,s.final.i,this.plan.dir===1?-1:1,this.plan.service?.id));return
       case 'settings':this.host.settings();return
       case 'help':this.host.help();return
       case 'full':this.host.full();return
@@ -177,11 +215,13 @@ export class Game {
     }
     if(this.stage!=='on')return
     switch(k){
-      case 'hide':this.hud.toggle();break
+      case 'hide':this.clearInput();this.hud.toggle();break
       case 'prev-car':case 'next-car':case 'seat':{
+        this.stopHorn()
         const car=this.world.car+(k==='prev-car'?-1:k==='next-car'?1:0)
         this.world.passengerChoice(car,k==='seat'?!this.world.sitting:this.world.sitting)
         this.hud.view(this.world.mode,this.world.car,this.world.sitting)
+        this.playAudio()
         break
       }
       case 'speed':this.speed();break
@@ -194,12 +234,13 @@ export class Game {
       case 'assist':
         prefs.assist=!prefs.assist;s.driverAssist=prefs.assist;savePrefs()
         toast(prefs.assist?tr('ブレーキ補助をオンにしました','Brake assist on'):tr('ブレーキ補助をオフにしました','Brake assist off'),1800);break
-      case 'power':s.setNotch(s.notch+1);break
-      case 'brake':s.setNotch(s.notch-1);break
-      case 'neutral':s.setNotch(0);break
-      case 'emergency':s.setNotch(-9);break
+      case 'power':case 'brake':case 'neutral':case 'emergency':
+        if(s.mode==='ride')return
+        this.repeatKey='';this.releaseControl()
+        return this.setNotch(k==='neutral'?0:k==='emergency'?emergency:s.notch+(k==='power'?1:-1))
       case 'door':
         if(s.mode==='ride')return
+        this.repeatKey='';this.releaseControl()
         if(s.phase==='missed'||s.phase==='driving')s.recover()
         else s.useDoor()
         break
@@ -215,25 +256,40 @@ export class Game {
       return
     }
     if(this.stage!=='on')return
+    if(code==='KeyK'||((ev.target as HTMLElement).id==='horn'&&(code==='Space'||code==='Enter'))){
+      ev.preventDefault()
+      if(!ev.repeat)this.startHorn(code)
+      return
+    }
     if(this.sim.mode==='ride'&&['KeyW','KeyS','KeyA','KeyD'].includes(code)){
       this.keys.add(code);return
     }
-    if(ev.repeat&&!['KeyW','KeyS','ArrowUp','ArrowDown'].includes(code))return
-    if(ev.repeat&&performance.now()-this.lastCamera<105)return
-    if(ev.repeat)this.lastCamera=performance.now()
+    const delta=notchStep(code,prefs.powerKey)
+    if(delta){
+      if(!this.sim.canSetNotch)return
+      if(ev.repeat&&(code!==this.repeatKey||performance.now()-this.lastStep<105))return
+      this.releaseControl()
+      this.repeatKey=code;this.lastStep=performance.now()
+      return this.setNotch(this.sim.notch+delta)
+    }
+    if(ev.repeat)return
+    if((ev.target as HTMLElement).id==='mascon'&&['Home','End','ArrowLeft','ArrowRight'].includes(code)){
+      ev.preventDefault()
+      this.clearInput()
+      return this.setNotch(code==='Home'?emergency:code==='End'?fullPower:this.sim.notch+(code==='ArrowLeft'?-1:1))
+    }
     const mapping:Record<string,string>={
-      ArrowUp:'power',KeyW:'power',ArrowDown:'brake',KeyS:'brake',
       KeyN:'neutral',Space:'door',KeyB:'emergency',KeyC:'swap',KeyH:'hide',KeyT:'speed',KeyL:'line',KeyG:'chart'
     }
     if(mapping[code])return this.action(mapping[code])
     if(code==='KeyV')return this.view(views[(views.findIndex(v=>v[0]===this.world.mode)+1)%views.length][0])
     if(/^Digit[1-5]$/.test(code))return this.view(views[Number(code.slice(-1))-1][0])
-    if(code==='KeyR')this.world.reset()
+    if(code==='KeyR'){this.releaseControl();this.world.reset()}
   }
   private pause(end=false){
     if(this.hud.hidden)this.hud.toggle()
     this.stage=end?'finish':'pause'
-    this.keys.clear();this.clearRepeat();this.playAudio()
+    this.clearInput();this.playAudio()
     this.hud.pause(end)
   }
   autoPause(){
@@ -259,7 +315,7 @@ export class Game {
     else if(this.stage==='pause'||this.stage==='route')this.resume()
   }
   private route(){
-    this.stage='route';this.keys.clear();this.clearRepeat();this.hud.route();this.playAudio()
+    this.stage='route';this.clearInput();this.hud.route();this.playAudio()
   }
   private resume(){
     $('#route-layer').hidden=true;$('#pause-layer').hidden=true
@@ -269,17 +325,24 @@ export class Game {
   }
   applySettings(){
     if(!this.world||!this.sim)return
+    if(prefs.muted||!prefs.volume)this.stopHorn()
     if(this.quality!==prefs.quality||this.light!==prefs.light){
       this.world.updateSettings()
       this.quality=prefs.quality;this.light=prefs.light
       if(this.stage!=='loading')this.world.render()
     }
     this.sim.driverAssist=prefs.assist
+    if(this.game.dataset.mascon!==prefs.mascon||this.game.dataset.powerKey!==prefs.powerKey){
+      this.clearInput()
+      this.hud.controls()
+      this.hud.update(this.rate)
+    }
     if(this.stage==='pause'||this.stage==='finish')this.hud.pause(this.stage==='finish')
     this.playAudio()
   }
   dispose(reuseAudio=false){
-    this.stage='off';this.abort.abort();cancelAnimationFrame(this.raf);this.clearRepeat()
+    this.stopHorn()
+    this.stage='off';this.abort.abort();cancelAnimationFrame(this.raf)
     this.audio.dispose()
     if(!reuseAudio)void this.audioContext?.close().catch(()=>{})
     this.world?.dispose();this.game.replaceChildren()

@@ -1,5 +1,5 @@
 // Shared by the AudioWorklet, compatibility playback and offline audition.
-// Stereo field recordings, credits and reproduction notes: docs/audio.md.
+// Stereo field recordings, credits and reproduction notes: public/licenses/audio.md.
 
 // Sound-design parameters by fleet: effective rolling diameter, gear ratio,
 // electrical cycles/rev, two inverter bands, transition speed, mechanical
@@ -46,6 +46,7 @@ class Sample {
     this.start = this.frames = this.begin = this.cursor = this.pitch = 0
     this.left = this.right = this.level = this.pan = 0
     this.loop = false
+    this.door = this.stopping = false
     this.end = Infinity
   }
   enable(region, level, pitch, pan, begin, duration, loop = false) {
@@ -58,12 +59,13 @@ class Sample {
     this.begin = begin
     this.end = begin + duration
     this.loop = loop
+    this.stopping = false
     this.left = this.right = 0
   }
-  mix(samples, left, right, offset, size, at, ratio, level, pitch, pan) {
+  mix(samples, left, right, offset, size, at, ratio, level, pitch, pan, fade = .24) {
     if (!this.frames || (!this.cursor && at < this.begin)) return
     const n = this.frames, first = this.start
-    const gain = level * ramp(0, .24, this.end - at) / 32768
+    const gain = this.stopping ? 0 : level * ramp(0, fade, this.end - at) / 32768
     if (at >= this.end) { this.frames = 0; return }
     const step = pitch * ratio
     const l = gain * Math.sqrt(1-pan)
@@ -90,6 +92,101 @@ class Sample {
     this.cursor = x
     this.left = l
     this.right = r
+    if (this.stopping) this.frames = 0
+  }
+}
+
+// Two synthetic air horns share a valve. The valve opens faster than the
+// pressure builds, so a brief puff precedes the pitch settling. The delay
+// lines are separate from the train's room so a view change can silence both
+// the direct sound and its reflections without clearing the other sounds.
+class AirHorn {
+  constructor(rate) {
+    this.rate = rate
+    this.a = new Float32Array(Math.round(rate * .0387))
+    this.b = new Float32Array(Math.round(rate * .0619))
+    this.attack = 1 - Math.exp(-1 / (rate * .033))
+    this.release = 1 - Math.exp(-1 / (rate * .049))
+    this.valveSpeed = 1 - Math.exp(-1 / (rate * .003))
+    this.damping = 1 - Math.exp(-TAU * 2100 / rate)
+    this.flutter = 1 - Math.exp(-TAU * 23 / rate)
+    this.fade = Math.round(rate * .009)
+    this.seed = 54721
+    this.reset()
+  }
+  reset() {
+    this.active = this.held = false
+    this.minimum = this.tail = this.cut = 0
+    this.pressure = this.valve = this.low = this.high = this.drift = this.wind = 0
+    this.filtered = this.left = this.right = this.echoL = this.echoR = 0
+    this.ia = this.ib = 0
+    this.a.fill(0)
+    this.b.fill(0)
+  }
+  gate(held) {
+    if (this.held === held) return
+    if (held && this.cut) this.reset()
+    this.held = held
+    if (held) {
+      this.active = true
+      this.cut = 0
+      // A down/up pair can arrive within one compatibility audio buffer.
+      this.minimum = Math.round(.09 * this.rate)
+      this.tail = Math.round(.9 * this.rate)
+    }
+  }
+  cancel() {
+    if (!this.active || this.cut) return
+    this.held = false
+    this.minimum = 0
+    this.cut = this.fade
+  }
+  listen(g, tunnel, station) {
+    const outside = g.camera === 'front' || g.camera === 'exterior'
+    const distance = Math.max(0, g.half - g.earOffset)
+    const level = outside ? 1 : g.camera === 'cab' ? .82 : g.camera === 'window' ? .60 : .49
+    this.gain = .105 * level / Math.sqrt(1 + distance / 24)
+    this.filter = 1 - Math.exp(-TAU * (outside ? 5800 : 3300 * level) / this.rate)
+    this.wet = .055 + .30*tunnel + .12*station
+    this.feedback = .14 + .45*tunnel + .10*station
+  }
+  step() {
+    const open = this.held || this.minimum > 0
+    if (this.minimum) this.minimum--
+    if (!open && --this.tail === 0) { this.reset(); return }
+    this.valve += (+open - this.valve) * this.valveSpeed
+    this.pressure += (+open - this.pressure) * (open ? this.attack : this.release)
+    const p = this.pressure
+    // Separate air noise from the wheel random stream. Sounding the horn
+    // must not change which wheel impacts or brake cues are played later.
+    this.seed = (Math.imul(1664525, this.seed) + 1013904223) | 0
+    const noise = this.seed / 2147483648
+    this.wind += this.flutter * (noise - this.wind)
+    const pitch = 1 - (open ? .082 : .047)*(1-p) + .0023*sin(this.drift) + .032*this.wind
+    this.low += 231.1 * pitch / this.rate
+    this.high += 298.2 * (pitch + .001*sin(this.drift*2)) / this.rate
+    this.drift += 3.7 / this.rate
+    if (this.low >= 1) this.low--
+    if (this.high >= 1) this.high--
+    if (this.drift >= 1) this.drift--
+    const l = this.low, h = this.high
+    const body = sin(l) + .76*sin(2*l+.06) + .59*sin(3*l+.08) + .40*sin(5*l)
+      + .28*sin(6*l+.18) + .21*sin(7*l+.45) + .14*sin(8*l+.36)
+    const bell = .58*sin(h) + .63*sin(2*h+.17) + .41*sin(3*h)
+      + .32*sin(4*h) + .23*sin(5*h+.24) + .26*sin(7*h+.30)
+    const air = noise * ((open ? .9 : .18)*Math.abs(this.valve-p) + .12*p)
+    const chord = p * (body + .85*p*bell) * (1 + .025*sin(this.drift*3) + this.wind)
+    this.filtered += this.filter * (this.gain * (chord + air) - this.filtered)
+    this.echoL += this.damping * (this.a[this.ia] - this.echoL)
+    this.echoR += this.damping * (this.b[this.ib] - this.echoR)
+    this.a[this.ia] = this.filtered + this.feedback * this.echoR
+    this.b[this.ib] = this.filtered + this.feedback * this.echoL
+    if (++this.ia === this.a.length) this.ia = 0
+    if (++this.ib === this.b.length) this.ib = 0
+    const gain = this.cut ? ramp(0, this.fade, this.cut) : 1
+    this.left = gain * (this.filtered + this.wet*this.echoL)
+    this.right = gain * (this.filtered + this.wet*this.echoR)
+    if (this.cut && --this.cut === 0) this.reset()
   }
 }
 
@@ -106,7 +203,7 @@ class Space {
     this.hl = this.hr = this.loL = this.loR = this.dcL = this.dcR = 0
     this.master = 0
   }
-  process(left, right, offset, size, tunnel, platform, outside, opening, volume) {
+  process(left, right, offset, size, tunnel, platform, outside, opening, volume, horn) {
     const { a,b,c,d } = this
     const tail = .31 + .31 * tunnel + .15 * platform
     const wet = (.04 + tunnel * .23 + platform * .12) * (.72 + outside * .65)
@@ -132,8 +229,9 @@ class Space {
       this.dcL += hp * (this.loL - this.dcL)
       this.dcR += hp * (this.loR - this.dcR)
       this.master += gainStep
-      left[i] = saturate((this.loL - this.dcL) * this.master)
-      right[i] = saturate((this.loR - this.dcR) * this.master)
+      if (horn.active) horn.step()
+      left[i] = saturate((this.loL - this.dcL + horn.left) * this.master)
+      right[i] = saturate((this.loR - this.dcR + horn.right) * this.master)
     }
   }
 }
@@ -145,6 +243,7 @@ export class RailMixer {
     this.stock = STOCK[this.code] ?? STOCK.G
     this.linear = this.code === 'E'
     this.space = new Space(sampleRate)
+    this.horn = new AirHorn(sampleRate)
     this.started = this.disposed = false
     this.seed = 3569 + this.code.charCodeAt(0) * 17881
     this.time = this.liveTime = this.position = this.error = this.sinceFrame = 0
@@ -159,6 +258,10 @@ export class RailMixer {
     this.wheel = this.phase = this.secondary = this.inverter = this.hf = this.mesh = 0
     this.fan = this.auxiliary = this.whistle = this.lastNote = 0
     this.voices = Array.from({ length:32 }, () => new Sample())
+    this.openingStrength = 1
+    // A fast lever sweep must never steal a door, brake or wheel sound.
+    this.detents = Array.from({ length:8 }, () => new Sample())
+    this.clickSlot = 0
     this.loop = {}
     this.lastValve = this.lastClick = -10
     this.length = options.length || 20
@@ -180,13 +283,20 @@ export class RailMixer {
     this.samples = pcm16(pcm)
     this.ratio = index.rate / this.rate
     this.regions = index.regions
+    // Start just before the contact closes in the existing switch recording.
+    const [start, frames] = this.regions.switch
+    const skip = Math.round(.024 * index.rate)
+    this.contactRegion = [start + skip, frames - skip]
+    // Both door recordings have about 40 ms of lead-in before the strike.
+    // Removing it keeps contact on the same visual frame even at 4x.
+    this.strikeOffset = Math.round(.040 * index.rate)
     for (const key of ['vent','platform','roll','rail','roar','draft','pass','flange','friction']) {
       const voice = this.loop[key] = new Sample()
       voice.enable(this.regions[key], 0, 1, 0, 0, Infinity, true)
       voice.cursor = (.5 + .48*this.random()) * voice.frames
     }
   }
-  play(key, level, pitch = 1, pan = 0, at = this.time, duration = Infinity) {
+  play(key, level, pitch = 1, pan = 0, at = this.time, duration = Infinity, door = false) {
     if (!this.samples) return
     let quiet = this.voices[0]
     for (const voice of this.voices) {
@@ -194,18 +304,38 @@ export class RailMixer {
       if (voice.level < quiet.level) quiet = voice
     }
     quiet.enable(this.regions[key], level, pitch, pan, at, duration)
+    quiet.door = door
+    if (door && (key === 'open' || key === 'shut')) {
+      quiet.start += this.strikeOffset
+      quiet.frames -= this.strikeOffset
+    }
+  }
+  stopDoors() {
+    for (const v of this.voices) {
+      if (!v.door || !v.frames) continue
+      if (v.cursor) v.stopping = true // Ramp active sounds to zero over one block.
+      else v.frames = 0
+    }
   }
   receive(msg) {
     if (this.disposed) return
     if (msg.type === 'dispose') {
       this.disposed = true
+      this.horn.reset()
       this.samples = null
       return
     }
     if (msg.type === 'bank') { this.bank(msg); return }
     if (msg.type === 'event') { this.event(msg); return }
+    if (msg.type === 'notch') { this.notch(msg.notch); return }
+    if (msg.type === 'horn') {
+      const g = this.goal
+      if (!msg.held || (g?.manual && !g.paused && g.volume && this.sinceFrame <= .85)) this.horn.gate(msg.held)
+      return
+    }
     if (msg.type !== 'frame') return
     const previous = this.goal
+    if (msg.paused || !msg.volume || !msg.manual || previous?.camera !== msg.camera) this.horn.cancel()
     this.goal = msg
     this.time = msg.at
     this.sinceFrame = 0
@@ -243,41 +373,68 @@ export class RailMixer {
       this.relative = Infinity
       this.crossSpeed = 0
     }
-    if (msg.paused || !previous) return
-    if (msg.drive && msg.notch !== previous.notch && msg.camera === 'cab' && msg.at - this.lastClick > .055) {
-      this.lastClick = msg.at
-      this.play('relay', .21, .86+this.random()*.06, -.48)
+    if (msg.paused || !msg.volume) {
+      for (const v of this.detents) v.frames = 0
+      this.lastClick = -10
     }
+    if (msg.paused || !previous) return
     if (msg.brake > .29 && previous.brake <= .29 && msg.speed > 2 && msg.at-this.lastValve > 3) {
       this.lastValve = msg.at
       this.play('breathe', .23, .85 + this.random()*.08, .27)
     }
   }
-  event({ name, at, side }) {
+  notch(n) {
+    const g = this.goal
+    if (!this.samples || !g || g.paused || !g.volume || this.sinceFrame > .85) return
+    // The fallback can deliver several inputs per audio buffer. Space them on
+    // the real-time clock and fold excessive bursts into the last pending hit.
+    if (this.lastClick < this.liveTime + .030) {
+      this.clickSlot = (this.clickSlot + 1) % this.detents.length
+      this.lastClick = Math.max(this.liveTime, this.lastClick + .014)
+    }
+    const cab = g.camera === 'cab'
+    const level = cab ? .42 : g.camera === 'front' || g.camera === 'exterior' ? .20 : .28
+    const pitch = n === -9 ? .84 : n === 0 ? .94 : (n > 0 ? 1.12 : 1.01) + Math.abs(n)*.009
+    this.detents[this.clickSlot].enable(this.contactRegion, level, pitch, cab ? -.25 : 0, this.lastClick, .056)
+  }
+  event({ name, at, side, doors = 0 }) {
     const pan = side * .47, tone = this.stock[7]
     const scatter = this.random() * .027
+    const door = (key, level, pitch, balance, begin, duration) =>
+      this.play(key, level, pitch, balance, begin, duration, true)
     switch (name) {
       case 'close':
-        this.play('chime', .6, tone, pan * .5, at)
-        if ((this.goal?.rate ?? 1) < 4) this.play('chime', .52, tone, pan * .5, at+1.32)
-        this.play('switch', .28, .91+scatter, pan, at+1.425)
-        this.play('slide', .26, .91+scatter, pan, at+1.47, 1.88)
-        this.play('shut', .63, .97+scatter, pan, at+3.325)
-        this.play('shut', .23, .92-scatter, -pan*.5, at+3.419)
+        this.stopDoors()
+        door('chime', .6, tone, pan * .5, at, 3.30)
+        if ((this.goal?.rate ?? 1) < 4) door('chime', .52, tone, pan * .5, at+1.32, 1.98)
+        door('switch', .28, .91+scatter, pan, at+1.425)
+        door('slide', .26, .91+scatter, pan, at+1.48, 1.9)
+        door('shut', .63, .97+scatter, pan, at+3.38)
+        door('shut', .23, .92-scatter, -pan*.5, at+3.47)
         break
       case 'lock':
-        this.play('latch', .33, 1.12+scatter, pan, at)
-        this.play('relay', .16, 1.01, -.23, at+.13)
+        door('latch', .33, 1.12+scatter, pan, at)
+        door('relay', .16, 1.01, -.23, at+.13)
         break
       case 'unlock':
-        this.play('switch', .31, .96-scatter, pan, at)
-        this.play('chime', .45, tone*1.03, pan*.5, at+.05)
-        this.play('slide', .31, .99+scatter, pan, at+.198, 1.76)
-        this.play('open', .56, .99+scatter, pan, at+1.916)
-        this.play('open', .21, 1.06-scatter, -pan*.6, at+2.014)
+      case 'reopen': {
+        this.stopDoors()
+        const travel = name === 'unlock' ? 1 : 1-unit(doors)
+        const strength = this.openingStrength = Math.sqrt(unit(travel/.25))
+        if (!travel) break // Closing warning cancelled before the panels moved.
+        const slide = 1.82*travel
+        const end = at + .15 + slide
+        if (name === 'unlock') {
+          door('switch', .31, .96-scatter, pan, at)
+          door('chime', .45, tone*1.03, pan*.5, at+.05, 1.88)
+        }
+        door('slide', .31*strength, .99+scatter, pan, at+.15, slide)
+        door('open', .56*strength, .99+scatter, pan, end)
+        door('open', .21*strength, 1.06-scatter, -pan*.6, end+.09)
         break
+      }
       case 'opened':
-        this.play('relay', .1, .87, pan, at)
+        if (this.openingStrength) door('relay', .1*this.openingStrength, .87, pan, at)
         break
       case 'depart':
         this.play('latch', .28, .88, .29, at)
@@ -372,12 +529,17 @@ export class RailMixer {
     this.doppler = smooth(this.doppler, 343 / (343 - this.crossSpeed * incidence), .035)
     const crossPan = smooth(.66, -side*incidence*.43, window)
     field.pass.mix(data, left, right, offset, size, t, ratio, this.crossLevel, this.doppler, crossPan)
+    for (let i = 0; i < this.detents.length; i++) {
+      const v = this.detents[i]
+      if (v.frames) v.mix(data, left, right, offset, size, this.liveTime, ratio, v.level, v.pitch, v.pan, .044)
+    }
     for (let i = 0; i < this.voices.length; i++) {
       const v = this.voices[i]
       if (v.frames) {
         const wall = v.start === this.regions.chime[0] || v.start === this.regions.slide[0]
         const level = v.level * (wall ? 1 - .26*cab - .17*outside - .32*this.front : 1)
-        v.mix(data, left, right, offset, size, t, ratio, level, v.pitch, v.pan * (1-.6*window))
+        const fade = v.door ? Math.min(.24, (v.end - v.begin)*.45) : .24
+        v.mix(data, left, right, offset, size, t, ratio, level, v.pitch, v.pan * (1-.6*window), fade)
       }
     }
   }
@@ -477,6 +639,7 @@ export class RailMixer {
     const g = this.goal
     const dt = size / this.rate
     const paused = g.paused || this.sinceFrame > .85
+    if (paused) this.horn.cancel()
     this.sinceFrame += dt
     const volume = paused ? 0 : 1.12*unit(g.volume)
     this.level = smooth(this.level, volume, 1 - Math.exp(-dt * 118))
@@ -503,7 +666,8 @@ export class RailMixer {
     this.position = next
     this.recordings(left, right, offset, size)
     this.traction(left, right, offset, size, dt)
-    this.space.process(left, right, offset, size, this.tunnel, this.station, this.outside, this.opening, this.level)
+    if (this.horn.active) this.horn.listen(g, this.tunnel, this.station)
+    this.space.process(left, right, offset, size, this.tunnel, this.station, this.outside, this.opening, this.level, this.horn)
     if (!paused) this.time += dt * rate
   }
 }

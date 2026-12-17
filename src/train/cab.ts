@@ -1,44 +1,74 @@
-import {Vector3} from 'three'
+import {Vector3,Group,Raycaster,type Camera,type Vector2} from 'three'
+import {emergency,fullPower} from '../mascon.ts'
 import type { TrainSpec } from './fleet'
 import {
-  CoachMesh, alloy, board, chrome, control, desk, flatAt, light, monitor, rail, rubber, sideAt, sides, topAt,
+  CoachMesh, alloy, board, chrome, clamp, control, desk, flatAt, gel, light, monitor, rail, rubber, sideAt, sides, topAt,
   trim, upholstery, type V, type Surface
 } from './geometry'
 import {placard,screen} from './printing'
 import {drivingSide} from './nose'
-import {cabFittings} from './fittings'
+import {cabFittings,masterGate} from './fittings'
 import type {CarSpace} from './shell'
 
 const dark=0x171e24
-const rubberBlack=0x191b1c
 const stainless=0xc1c7c6
 const panel=0x373e43
 const ivory=0xd4ceb8
 const bolt=0xbcbcb2
 
+const driverX=(f:TrainSpec)=>-f.width*.215*drivingSide(f)
 export function cabPosition(f:TrainSpec){
-  return new Vector3(-f.width*.215*drivingSide(f),f.floor+1.357,-f.length/2+1.631)
+  return new Vector3(driverX(f),f.floor+1.357,-f.length/2+1.631)
 }
-export function masterPosition(f:TrainSpec){
-  return new Vector3(cabPosition(f).x-.022,f.floor+.704,-f.length/2+.896)
+export function setMasterPosition(lever:Group,f:TrainSpec,notch:number){
+  // Local +Z is towards the driver. Anchor the pointer in the slot and tilt
+  // the exposed stem along the line from a pivot beneath the desk.
+  const travel=clamp(notch,emergency,fullPower)*masterGate.pitch
+  lever.position.set(driverX(f)+masterGate.x,f.floor+masterGate.y,-f.length/2+masterGate.neutral+travel)
+  lever.rotation.x=Math.atan(travel/.345)
+}
+// Hit test only on press. Keep the contact point under the finger even when
+// looking down at the desk or zoomed in, without moving the rendered train.
+export function gripStops(lever:Group,f:TrainSpec,camera:Camera,point:Vector2){
+  const ray=new Raycaster()
+  ray.setFromCamera(point,camera)
+  const hit=ray.intersectObject(lever)[0]
+  if(!hit||!lever.parent)return
+  const contact=lever.worldToLocal(hit.point)
+  if(contact.y<.09)return // stem and index remain available for looking around
+  const pose=new Group(),p=new Vector3(),stops:number[]=[]
+  for(let n=emergency;n<=fullPower;n++){
+    setMasterPosition(pose,f,n)
+    pose.updateMatrix()
+    p.copy(contact).applyMatrix4(pose.matrix).applyMatrix4(lever.parent.matrixWorld).project(camera)
+    if(p.z< -1||p.z>1||(stops.length&&p.y>=stops[stops.length-1]))return
+    stops.push(p.y)
+  }
+  return stops
 }
 export function masterHandle(m:CoachMesh) {
-  m.housing(alloy,0x707474,[0,.072,0],[.052,.155,.037],.005)
-  m.housing(trim,dark,[0,.098,.02],[.033,.112,.012],.003)
-  m.housing(trim,0x292d30,[0,.153,0],[.076,.071,.063],.012)
-  m.rod(rubber,rubberBlack,[-.113,.179,0],[.112,.179,0],.03,24)
+  // A white index on the moving shoe reads against the fixed graduations.
+  m.housing(control,0x34393e,[-.012,-.004,0],[.079,.008,.02],.004,'y')
+  m.box(gel,0xffedbf,[-.036,.0005,0],[.028,.001,.006])
+  const tip:V=[-.077,-.002,0]
+  m.quad(gel,0xffedbf,[-.046,.0015,-.008],[-.046,.0015,.012],tip,tip)
+  m.housing(rail,0x929997,[0,.05,0],[.044,.125,.029],.005)
+  m.housing(control,dark,[0,.058,.015],[.032,.081,.008],.003)
+  m.housing(control,0x3b4042,[0,.103,0],[.061,.059,.05],.009)
+  const y=.124
+  m.rod(control,0x26292b,[-.066,y,0],[.066,y,0],.025,24)
   for(const d of sides){
-    m.rod(chrome,0xb7b3a7,[.092*d,.179,0],[.101*d,.179,0],.031,12)
-    m.rod(trim,0x43494d,[.11*d,.179,0],[.116*d,.179,0],.027,12)
-    m.rod(trim,0x293039,[.115*d,.179,0],[.12*d,.179,0],.026,16,.021)
-    for(let j=0;j<8;j++){
-      const x=d*(.039+j*.006)
-      m.rod(rubber,0x242629,[x,.179,0],[x+d*.002,.179,0],.0308,16,.0308,false)
+    m.rod(rail,0xb7b3a7,[.056*d,y,0],[.061*d,y,0],.026,24)
+    m.rod(control,0x34393e,[.065*d,y,0],[.069*d,y,0],.024,24,.021)
+    m.rod(trim,0x293039,[.069*d,y,0],[.072*d,y,0],.021,16,.018)
+    for(let j=0;j<5;j++){
+      const x=d*(.031+j*.005)
+      m.rod(control,0x383c3d,[x,y,0],[x+d*.002,y,0],.0257,24,.0257,false)
     }
-    m.rod(chrome,0x909493,[d*.022,.146,.029],[d*.022,.146,.034],.0043,7)
+    m.rod(rail,0x909493,[d*.019,.092,.023],[d*.019,.092,.027],.0036,8)
   }
-  m.housing(control,0x62676b,[0,.205,.001],[.139,.014,.025],.006,'y')
-  m.housing(rail,0x9a9b97,[0,.208,.001],[.125,.012,.017],.004,'y')
+  m.housing(control,0x565d61,[0,y+.022,.001],[.096,.012,.022],.005,'y')
+  m.housing(rail,0xacaeab,[0,y+.025,.001],[.086,.01,.015],.004,'y')
 }
 /** Slanted monitor bezel, raised screw heads and hardware buttons. */
 function instrument(m:CoachMesh,center:number,floor:number,front:number,label:string){

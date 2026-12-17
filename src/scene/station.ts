@@ -4,7 +4,7 @@ import {type Course,type Platform} from '../course.ts'
 import {gapAt,gateOfTunnel,proportions} from './way.ts'
 import {type Network,clamp} from '../lines.ts'
 import type {Surfaces} from './materials.ts'
-import {signs} from './signs.ts'
+import {signs,type BoardService} from './signs.ts'
 
 const themes:Record<string,[number,number,number,number]>={
  // tile, trim, lower dado, ceiling
@@ -61,7 +61,7 @@ export class Station {
   private readonly group:T.Group
   private last=0
   private jobs:(()=>void)[]=[]
-  constructor(c:Course,kit:Surfaces,st:Platform,net:Network,scene:T.Scene,renderer?:T.WebGLRenderer){
+  constructor(c:Course,kit:Surfaces,st:Platform,net:Network,scene:T.Scene,renderer?:T.WebGLRenderer,run?:BoardService){
     this.st=st;this.c=c;this.t=c.line.train
     this.a=st.d-st.half;this.z=st.d+st.half
     this.side=st.side
@@ -95,16 +95,15 @@ export class Station {
       for(const key of decorative)this.jobs.push(()=>renderer.initTexture(kit.material(key).map!))
     }
     const sheets:(()=>string)[]=[]
-    this.labels=signs(kit,c,st,net,sheets)
+    this.labels=signs(kit,c,st,net,sheets,run)
     this.group=new T.Group()
     this.group.name=st.stop.name
     // Canvas text, texture transfer and modelling run in separate frames,
     // well ahead of the platform. Nothing partial enters the visible scene.
     for(const paint of sheets){
-      this.jobs.push(()=>{
-        const texture=kit.material(paint()).map!
-        if(renderer)renderer.initTexture(texture)
-      })
+      let key:string
+      this.jobs.push(()=>{key=paint()})
+      if(renderer)this.jobs.push(()=>renderer.initTexture(kit.material(key).map!))
     }
     this.jobs.push(()=>this.platform(),()=>this.platformDoors(),()=>this.furniture(),
       ()=>this.canopy(),()=>this.ends())
@@ -569,7 +568,7 @@ export class Station {
     }
   }
   update(open:number){
-    if(Math.abs(open-this.last)<.0001)return
+    if(open===this.last)return
     const distance=open*Math.max(.93,this.t.doorWidth*.5+.17)
     this.slideA.slide(-distance);this.slideB.slide(distance)
     this.steps.slide(Math.min(open*4,1)*.49)

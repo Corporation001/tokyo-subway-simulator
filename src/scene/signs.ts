@@ -1,8 +1,8 @@
 import type {Course,Platform} from '../course.ts'
 import {type Network,isToei,type Line,type Stop,mainCode} from '../lines.ts'
 import {canvasMap,font,latin,type Surfaces} from './materials.ts'
-import {displayLine,drawMark,drawOperator} from '../identity.ts'
-import {isEnglish} from '../i18n.ts'
+import {displayLine,displayText,drawMark,drawOperator} from '../identity.ts'
+import {isEnglish,serviceEnglish} from '../i18n.ts'
 type Ctx=CanvasRenderingContext2D
 const text=(c:Ctx,t:string,x:number,y:number,size:number,col:string,w:number,align:CanvasTextAlign='center',weight=700,en=false)=>{
   c.fillStyle=col;c.font=weight+' '+size+'px '+(en?latin:font)
@@ -16,7 +16,8 @@ const arrow=(c:Ctx,x:number,y:number,dir:number,size:number,col:string)=>{
   const p= new Path2D('M-1 -.16H.39L0 -.56L.29 -.83L1.04 0L.29 .83L0 .56L.39 .16H-1Z')
   c.scale(size,size);c.fill(p);c.restore()
 }
-export function signs(kit:Surfaces,c:Course,st:Platform,net:Network,queue?:(()=>string)[]){
+export type BoardService={type:string;destination:Stop;pass:boolean}
+export function signs(kit:Surfaces,c:Course,st:Platform,net:Network,queue?:(()=>string)[],run?:BoardService){
   const keys:string[]=[]
   const code=st.stop.code,line=c.line
   const route=displayLine(line.code)
@@ -27,9 +28,16 @@ export function signs(kit:Surfaces,c:Course,st:Platform,net:Network,queue?:(()=>
   const last=c.stations.at(-1)!.stop
   const links=Object.values(net).filter(l=>l.stops.some(s=>s.name===st.stop.name)&&l.code!==line.code&&l.code!=='Mb')
   const make=(id:string,w:number,h:number,draw:(ctx:Ctx,w:number,h:number)=>void,brightness=.97)=>{
-    const key=code+'_'+st.index+'_'+id
-    keys.push(key)
-    const paint=()=>kit.sign(key,canvasMap(w,h,draw),brightness)
+    // These signs share a line and a lifetime with the material kit. Keep
+    // station-specific canvases local so a discarded platform releases them.
+    const shared=['stop','operator','car','led'].includes(id)
+    const variant=id==='led'?[run?.type,run?.destination.code,run?.pass,run?.destination===st.stop].join('_'):''
+    const key=shared?'common_'+line.code+'_'+id+variant:code+'_'+st.index+'_'+id
+    if(!shared)keys.push(key)
+    if(kit.has(key))return key
+    // Static signs are painted once and read back for a WebGL texture.
+    // Keep the 2D canvas out of the live scene's GPU command queue.
+    const paint=()=>kit.has(key)?key:kit.sign(key,canvasMap(w,h,draw,true),brightness)
     if(queue)queue.push(paint)
     else paint()
     return key
@@ -118,11 +126,18 @@ export function signs(kit:Surfaces,c:Course,st:Platform,net:Network,queue?:(()=>
   },.79)
   const led=make('led',1024,256,(p,w,h)=>{
     p.fillStyle='#060b0b';p.fillRect(0,0,w,h)
-    text(p,'先発',22,62,56,'#de8131',143,'left')
-    text(p,'各駅停車',205,62,57,'#50e298',271,'left')
-    text(p,last.name,750,62,61,'#f99730',503)
-    text(p,'Local',208,168,47,'#73d898',266,'left',570,true)
-    text(p,last.en,753,167,49,'#de8131',497,'center',580,true)
+    const dest=run?.destination??last,type=displayText(run?.type||'各駅停車')
+    if(run?.pass){
+      text(p,'電車が通過します',512,65,77,'#ff982d',900)
+      text(p,'TRAIN PASSING',512,177,60,'#ffd388',910,'center',720,true)
+    }else{
+      const end=dest===st.stop
+      text(p,end?'終着':'先発',22,62,56,'#de8131',143,'left')
+      text(p,type,205,62,57,'#50e298',271,'left')
+      text(p,dest.name,750,62,61,'#f99730',503)
+      text(p,end?'Terminus':serviceEnglish(type),25,168,47,'#73d898',449,'left',570,true)
+      text(p,dest.en,753,167,49,'#de8131',497,'center',580,true)
+    }
     for(let i=0;i<h;i+=5){p.fillStyle='#0008';p.fillRect(0,i,w,1.4)}
     for(let i=0;i<w;i+=5){p.fillStyle='#0006';p.fillRect(i,0,1,h)}
   },1.8)

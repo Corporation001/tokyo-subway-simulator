@@ -5,11 +5,12 @@ import './style.css'
 import './language.css'
 import {lines,loadNetwork,mainCode,home,jst,optionsAt,terminal,routeName,destName,destIndex,progressAt,type Feed,type Journey,type Vehicle,type Dir,type Line} from './lines.ts'
 import {RailMap,type Pick} from './map.ts'
-import {icon,$,all,action,badge,jstatus,prefs,savePrefs,toast,showError,escape,basis,rowText,volumeIcon,clockText,operatorLabel,type Preferences} from './ui.ts'
+import {icon,$,all,action,badge,jstatus,prefs,savePrefs,toast,escape,basis,rowText,volumeIcon,clockText,operatorLabel,type Preferences} from './ui.ts'
 import {displayCode,displayLine,displayText} from './identity.ts'
-import {search,stationDialog,modal,lineList,trainDialog,settings,serviceDialog,directions,help,credits} from './dialogs.ts'
+import {search,stationDialog,modal,lineList,trainDialog,settings,serviceDialog,directions,stoppingPattern,help,credits} from './dialogs.ts'
+import {serviceName,stationRun} from './services.ts'
 import {shell,renderChrome} from './shell.ts'
-import {tr,isEnglish,applyDocumentLanguage,setLanguage,stationName,lineName,operatorName,place,modelName,type Language} from './i18n.ts'
+import {tr,isEnglish,applyDocumentLanguage,setLanguage,stationName,lineName,operatorName,place,modelName,serviceType,type Language} from './i18n.ts'
 import type {Mode} from './simulation.ts'
 import type {Game} from './game.ts'
 
@@ -40,7 +41,7 @@ async function init(){
     }
   }).observe($('#railbar'))
   const close=()=>{if(dlg.open)dlg.close();$('#layers').hidden=true}
-  const status=()=>serviceDialog(net,feed)
+  const status=()=>serviceDialog(net,feed,loading)
   function tools(){
     all('.sound').forEach(el=>{
       el.innerHTML=volumeIcon(prefs.muted||!prefs.volume)
@@ -149,7 +150,10 @@ async function init(){
     document.documentElement.style.setProperty('--route',line.color)
     const img='/art/photo/'+line.code+'.webp'
     const title=lineName(line.code)
-    const vehicleText=train?`<button data-do="trains" class="journey-source">${icon('Radio',15)}<b>${escape(train.number)}</b> <span>${basis(train)}${train.basis==='live'?'　'+jst(train.updatedAt):''}</span>${icon('ChevronRight',14)}</button>`:''
+    const type=escape(serviceType(serviceName(journey)))
+    const vehicleText=train?`<button data-do="trains" class="journey-source" title="${escape(train.number)} · ${type}">${icon('Radio',15)}<b>${escape(train.number)} · ${type}</b> <span>${basis(train)}${train.basis==='live'?'　'+jst(train.updatedAt):''}</span>${icon('ChevronRight',14)}</button>`:
+      `<button data-do="pattern" class="journey-source run-choice ${journey.service?'fast':''}">${icon('Route',16)}<b>${type}</b>
+        <span>${tr('種別・停車駅','Service & stops')}</span>${icon('ChevronDown',15)}</button>`
     $('#card').innerHTML=`<div class="card-heading">
         <button data-do="lines" id="choose-line">${badge(line,line.code)}
           <span class="line-name"><span class="operator-name">${operatorLabel(line.code)}</span><strong>${title}</strong><small lang="${tr('en','ja')}">${tr(label.en,label.name)}</small></span>${icon('ChevronDown',16)}</button>
@@ -207,7 +211,13 @@ async function init(){
   }
   function chooseStation(line:Line,start:number,fly:'none'|'center'|'reveal'='reveal'){
     const dir=start===line.stops.length-1?-1:start===0?1:journey.line===line?journey.dir:1
-    select({line,start,dir},fly)
+    fromStation(line,start,dir,fly)
+  }
+  function fromStation(line:Line,start:number,dir:Dir,fly:'none'|'center'|'reveal'){
+    const wanted=line===journey.line?journey.service?.id:undefined
+    const next=stationRun(line,start,dir,wanted)
+    select(next,fly)
+    if(wanted&&!next.service)toast(tr('この駅・方面では各駅停車に切り替えました。','Switched to local for this station and direction.'))
   }
   function chooseTrain(t:Vehicle){
     const line=net[t.line]
@@ -280,7 +290,10 @@ async function init(){
     $('#loading').hidden=false
     $('#preparing').textContent=lineName(plan.line.code)+tr('　',' · ')+modelName(plan.line)
     $('#loading-message').textContent=tr('車両を準備中','Preparing train')
-    const audio=active?.audioContext??(!window.AudioContext?undefined:new AudioContext({latencyHint:'interactive'}))
+    let audio=active?.audioContext
+    if(!audio&&window.AudioContext){
+      try{audio=new AudioContext({latencyHint:'interactive'})}catch{/* A muted trip is still playable. */}
+    }
     void audio?.resume().catch(()=>{})
     active?.dispose(true);active=undefined
     try{
@@ -303,7 +316,16 @@ async function init(){
     }catch(e){
       if(token!==request)return
       if(!active)void audio?.close()
-      back();showError(e)
+      back()
+      const graphics=e instanceof Error&&/webgl|graphics context/i.test(e.message)
+      const message=graphics?tr(
+        'このブラウザで WebGL 2 を開始できません。別のタブを閉じ、端末の標準ブラウザで開き直してください。地図と運行情報はそのまま利用できます。',
+        'WebGL 2 couldn’t start. Close unused tabs or open the game in your regular browser. The map and service status are still available.'):
+        tr('車両や線路の読み込みに失敗しました。接続を確認してもう一度お試しください。','Some train or track assets failed to load. Check your connection and try again.')
+      modal(tr('乗車を開始できません','Unable to start the trip'),`<p class="note">${message}</p>
+        <button class="btn amber" id="retry-trip">${tr('もう一度試す','Try again')}</button>
+        <button class="link-row" data-do="dismiss">${tr('路線マップへ戻る','Back to the map')}</button>`,'retry')
+      $('#retry-trip').onclick=()=>void play(mode,plan)
     }
   }
   function execute(k:string){
@@ -312,16 +334,17 @@ async function init(){
       case 'dismiss':close();break
       case 'continue':continueGame();break
       case 'map-home':map.home();break
-      case 'collapse':$('#card').hidden=true;$('#expand').hidden=false;$('#geography').classList.add('reduced');break
-      case 'expand':$('#card').hidden=false;$('#expand').hidden=true;$('#geography').classList.remove('reduced');break
+      case 'collapse':$('#card').hidden=true;$('#expand').hidden=false;$('#geography').classList.add('reduced');map.invalidate();break
+      case 'expand':$('#card').hidden=false;$('#expand').hidden=true;$('#geography').classList.remove('reduced');map.invalidate();break
       case 'search':search(net,journey);break
       case 'lines':modal(tr('路線を選択','Choose a line'),lineList(net,branchesSorted(),line.code),'lines');break
       case 'stations':stationDialog(net,journey);break
       case 'directions':directions(journey);break
+      case 'pattern':stoppingPattern(net,journey,plan=>select(plan,plan.service||plan.line!==line||plan.start!==start?'fit':'none'));break
       case 'reverse':{
         const flip=dir===1?-1:1
         const atEnd=terminal(line,flip)===start
-        select({line,start:atEnd?destIndex(journey):start,dir:flip},'reveal');break
+        fromStation(line,atEnd?destIndex(journey):start,flip,'reveal');break
       }
       case 'trains':trainDialog(net,journey,vehicles);break
       case 'status':status();break
@@ -362,7 +385,7 @@ async function init(){
       if(t)chooseTrain(t)
       else{trainDialog(net,journey,vehicles);toast(tr('列車一覧を更新しました','Train list updated'))}
     }else if(a.dir){
-      select({...journey,dir:Number(a.dir) as Dir,train:undefined},'reveal')
+      fromStation(journey.line,journey.start,Number(a.dir) as Dir,'reveal')
     }else if(a.pref&&a.val)preference(a.pref as keyof Preferences,a.val)
     else if(a.toggle||a.show){
       if(a.toggle==='solo')map.solo=!map.solo
@@ -399,4 +422,7 @@ async function init(){
   clock();setInterval(clock,500)
   renderCard();tools();void poll()
 }
-init().catch(e=>{console.error(e);app.textContent=tr('起動できませんでした。サーバーの接続と地図ファイルを確認してください。','Unable to load the map. Check your connection and reload the page.')})
+init().catch(()=>{
+  app.innerHTML=`<div id="boot" role="alert"><p>${tr('地図を読み込めませんでした。接続を確認してください。','Unable to load the map. Check your connection.')}</p>
+    <a href="">${tr('再読み込み','Reload')}</a></div>`
+})

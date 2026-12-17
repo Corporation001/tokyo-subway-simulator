@@ -1,7 +1,8 @@
 import {City,type Viewport} from './city.ts'
 import {displayCode,drawMark} from './identity.ts'
-import {tr,place,lineName,stationName,isEnglish} from './i18n.ts'
-import {branches,clamp,mainCode,mix,pointAt,position,smoothstep,type Journey,type Line,type Network,type Stop,type Vehicle,type Dir} from './lines.ts'
+import {tr,place,lineName,stationName,serviceType} from './i18n.ts'
+import {branches,clamp,destIndex,mainCode,mix,pointAt,position,smoothstep,type Journey,type Line,type Network,type Stop,type Vehicle,type Dir} from './lines.ts'
+import {serviceStops} from './services.ts'
 
 export type Pick={line:Line;index:number;train?:Vehicle}
 type Hit=Pick&{x:number;y:number;r:number}
@@ -49,6 +50,7 @@ export class RailMap {
   private moving=false
   private paused=false
   private first=true
+  private fitted?:{line?:Line;trip:boolean}
   private animation?:{from:Viewport;to:{x:number;y:number;z:number};time:number}
   private mark={x:0,y:0}
   private clock=0
@@ -103,22 +105,39 @@ export class RailMap {
       canvas.width=Math.round(v.ratio*w);canvas.height=Math.round(v.ratio*h)
     }
     v.w=w;v.h=h;v.cx=w/2;v.cy=h/2
-    this.compactLandscape=matchMedia('(max-height:524px) and (min-width:540px)').matches
+    this.compactLandscape=matchMedia('(max-height:524px) and (min-width:460px)').matches
     const mobile=w<740&&!this.compactLandscape
     const inset=mobile?0:this.compactLandscape?clamp(w*.4,264,315):Math.min(423,Math.max(334,w*.28))+16
     this.center={x:w/2+inset*.48,y:mobile?Math.max(122,(h-250)*.5):h*.477}
     if(this.first){this.first=false;this.home(false)}
+    else if(this.fitted)this.fit(this.fitted.line,this.fitted.trip,false)
     else if(this.center.x!==oldCenter.x||this.center.y!==oldCenter.y){
       this.animation=undefined
       this.goto(wx,wy,v.z,false)
     }else this.invalidate()
   }
   setVisible(yes:boolean){this.paused=!yes;if(yes){this.resize();this.invalidate()}}
-  setFeed(trains:Vehicle[],time:number){this.feed=trains;this.feedTime=time}
+  setFeed(trains:Vehicle[],time:number){
+    this.feed=trains.slice();this.feedTime=time
+    this.sortTrains()
+  }
+  private sortTrains(){
+    const code=this.selected.line.code
+    this.feed.sort((a,b)=>Number(b.line===code)-Number(a.line===code)||Number(b.basis==='live')-Number(a.basis==='live'))
+  }
+  private planned(line:Line,index:number){
+    const plan=this.selected,calls=serviceStops(plan)
+    if(line!==plan.line||!calls?.length||(index-plan.start)*plan.dir<0||(index-destIndex(plan))*plan.dir>0)return
+    return calls.includes(index)?'stop':'pass'
+  }
   setJourney(plan:Journey,fly:'none'|'center'|'fit'|'reveal'='none'){
+    const changed=plan.line!==this.selected.line
+    if(changed||this.fitted?.trip)this.fitted=undefined
     this.selected=plan
+    if(changed)this.sortTrains()
+    this.hideTip()
     const s=plan.line.stops[plan.start]
-    if(fly==='fit')this.fit(plan.line)
+    if(fly==='fit')this.fit(plan.line,!!plan.service)
     if(fly==='center')this.goto(s.x,s.y,Math.max(.125,this.v.z))
     if(fly==='reveal'){
       const px=this.xy(s)
@@ -139,9 +158,10 @@ export class RailMap {
     const z=w<740?clamp(w/8350,.043,.072):clamp(Math.min((w-322)/12950,h/9440),.059,.141)
     this.goto(-170,140,z,animate)
   }
-  private goto(x:number,y:number,z:number,animate=true){
+  private goto(x:number,y:number,z:number,animate=true,min=zoomMin){
     const v=this.v
-    z=clamp(z,zoomMin,zoomMax)
+    this.fitted=undefined;this.animation=undefined
+    z=clamp(z,min,zoomMax)
     const to={x:x+(v.cx-this.center.x)/z,y:y+(v.cy-this.center.y)/z,z}
     if(animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
       this.animation={from:{...v},to,time:performance.now()}
@@ -153,17 +173,26 @@ export class RailMap {
     const p=plan.train?pointAt(plan.line.path,position(plan.train,plan.line)):plan.line.stops[plan.start]
     this.goto(p.x,p.y,Math.max(this.v.z,.126))
   }
-  fit(line?:Line){
-    const p=(line?[line]:[...this.lines.keys()]).flatMap(l=>l.path)
+  fit(line?:Line,trip=false,animate=true){
+    let p=(line?[line]:[...this.lines.keys()]).flatMap(l=>l.path)
+    if(line&&trip){
+      const a=line.stops[this.selected.start],b=line.stops[destIndex(this.selected)]
+      p=p.filter(v=>v[2]>=Math.min(a.d,b.d)&&v[2]<=Math.max(a.d,b.d))
+      p.push([a.x,a.y,a.d],[b.x,b.y,b.d])
+    }
     const xs=p.map(a=>a[0]),ys=p.map(a=>a[1])
     const a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys)
     const w=this.v.w,h=this.v.h,m=w<740&&!this.compactLandscape
-    this.goto((a+b)/2,(c+d)/2,Math.min((w-(m?55:Math.min(500,w*.38+95)))/(b-a),(h-(m?350:175))/(d-c)))
+    const space=this.compactLandscape?clamp(w*.4,264,315)+92:Math.min(540,w*.38+95)
+    const zoom=Math.min((w-(m?86:space))/Math.max(1,b-a),Math.max(40,h-(m?478:211))/Math.max(1,d-c))
+    this.goto((a+b)/2,(c+d)/2,zoom,animate,trip ? .002 : zoomMin)
+    this.fitted={line,trip}
   }
   zoom(k:number,sx=this.center.x,sy=this.center.y){
     const v=this.v,old=v.z
     this.animation=undefined
-    v.z=clamp(v.z*k,zoomMin,zoomMax)
+    this.fitted=undefined
+    v.z=clamp(v.z*k,Math.min(old,zoomMin),zoomMax)
     v.x+=(sx-v.cx)*(1/old-1/v.z);v.y+=(sy-v.cy)*(1/old-1/v.z)
     this.bound();this.invalidate()
   }
@@ -198,6 +227,7 @@ export class RailMap {
       }else{
         if(this.click&&Math.hypot(this.click.x-p.x,this.click.y-p.y)<4)return
         this.click=undefined
+        this.fitted=undefined
         this.v.x-=(p.x-last.x)/this.v.z;this.v.y-=(p.y-last.y)/this.v.z
         this.bound()
       }
@@ -245,13 +275,15 @@ export class RailMap {
     if(!hit){this.hideTip();return}
     const {line,index,train}=hit
     const name=lineName(line.code),sep=tr('　',' · ')
-    const msg=train?[name,train.number,tr(train.destination+'行','to '+place(train.destination)),train.basis==='live'?tr('実データ','Live'):tr('推定','Estimated')].join(sep):
-      [displayCode(line.stops[index].code),stationName(line.stops[index]),name].join(sep)
+    const call=this.planned(line,index)
+    const msg=train?[name,train.number,serviceType(train.type),tr(train.destination+'行','to '+place(train.destination)),train.basis==='live'?tr('実データ','Live'):tr('推定','Estimated')].join(sep):
+      [displayCode(line.stops[index].code),stationName(line.stops[index]),name,call==='pass'?tr('通過','Pass'):call?tr('停車','Stop'):''].filter(Boolean).join(sep)
     if(msg!==this.lastHover){
       this.tooltip.textContent=msg;this.tooltip.hidden=false;this.lastHover=msg
     }
     this.tooltip.style.left=clamp(x+13,6,this.v.w-this.tooltip.offsetWidth-12)+'px'
-    this.tooltip.style.top=Math.max(y-42,10)+'px'
+    const height=this.tooltip.offsetHeight
+    this.tooltip.style.top=(y>height+20?y-height-13:y+16)+'px'
   }
   private xy(p:{x:number;y:number}){
     const {x,y,z,cx,cy}=this.v
@@ -272,7 +304,8 @@ export class RailMap {
     const thickness=clamp(Math.pow(z/.077,.36),.53,2.25)
     const others=[...this.lines.keys()].filter(l=>l!==active)
     const all=[...others,active]
-    const alpha=(line:Line)=>isFocus(line)?1:this.solo?.115:.83
+    const preview=!!this.selected.service&&z<.027
+    const alpha=(line:Line)=>isFocus(line)?1:this.solo?.115:preview?.33:.83
     c.save()
     c.translate(v.cx-v.x*z,v.cy-v.y*z);c.scale(z,z);c.lineCap='round';c.lineJoin='round'
     for(const line of all){
@@ -288,9 +321,16 @@ export class RailMap {
     }
     c.restore()
     this.hits=[];this.texts=[]
+    // Reserve the actual control rectangles, including a translated or
+    // collapsed journey card. Their dimensions change with the locale.
+    const bounds=this.overlay.getBoundingClientRect()
+    for(const el of document.querySelectorAll<HTMLElement>('#card,#search,#expand,#railbar,#map-zoom,#map-flags,#map-key,#map-footer')){
+      const r=el.getBoundingClientRect()
+      if(r.width&&r.height)this.texts.push([r.x-bounds.x,r.y-bounds.y,r.width,r.height])
+    }
     const dots:{x:number;y:number;big:boolean}[]=[]
     for(const line of all){
-      if(this.solo&&!isFocus(line))continue
+      if((this.solo||preview)&&!isFocus(line))continue
       line.stops.forEach((s,index)=>{
         const {x,y}=this.xy(s)
         if(!this.inView(x,y))return
@@ -298,12 +338,15 @@ export class RailMap {
         const big=(this.countNames.get(s.name)!>1||hubs.has(s.name)||index===0||index===line.stops.length-1)
         if(!big&&z<.029&&!isFocus(line))return
         const focus=isFocus(line)
-        const size=(big?4.95:3.55)*clamp(thickness,.7,1.4)+(focus?1:0)
+        const call=this.planned(line,index)
+        const size=call==='pass'?3.9:(big?4.95:3.55)*clamp(thickness,.7,1.4)+(focus?1:0)+(call?1:0)
         if(!focus&&dots.some(a=>Math.hypot(a.x-x,a.y-y)<4))return
         stationGlyph(c,x,y,size)
-        c.fillStyle=big||focus?'#f9fbff':'#17202c';c.fill()
+        c.fillStyle=call==='pass'?'#101822':big||focus?'#f9fbff':'#17202c';c.fill()
         c.strokeStyle=focus?'#201809':'#0c1219';c.lineWidth=1.7;c.stroke()
-        if(!big&&!focus){
+        if(call==='pass'){
+          c.fillStyle='#d1dae6';c.fillRect(x-2.4,y-.8,4.8,1.6)
+        }else if(!big&&!focus){
           stationGlyph(c,x,y,size-.45);c.lineWidth=1.5;c.strokeStyle=line.color;c.stroke()
         }else if(focus||z>.12){
           stationGlyph(c,x,y,size*.47);c.fillStyle=line.color;c.fill()
@@ -318,20 +361,20 @@ export class RailMap {
       const p=this.xy(pointAt(this.player.line.path,this.player.d))
       this.texts.push([p.x-40,p.y-53,80,70])
     }
-    const order=(a:Candidate)=>a.priority+(a.line===active?11:0)
+    const order=(a:Candidate)=>a.priority+(a.line===active?16:0)+(this.planned(a.line,a.index)==='stop'?18:0)
     const sorted=[...this.candidates].sort((a,b)=>order(b)-order(a))
     const seen=new Set<string>()
     const dotBoxes:Box[]=dots.map(s=>[s.x-5,s.y-5,10,10])
     if(this.labels){
       for(const {line,stop,index,priority} of sorted){
-        if(this.solo&&!isFocus(line))continue
+        if((this.solo||preview)&&!isFocus(line))continue
         if(seen.has(stop.name))continue
         const {x,y}=this.xy(stop)
         if(!this.inView(x,y,10))continue
         const focus=line===active,big=priority>=10,med=priority>=2
         if(!focus&&z<.037&&!big)continue
         if(!focus&&z<.064&&!med)continue
-        if(!big&&z<.027)continue
+        if(!big&&z<.027&&this.planned(line,index)!=='stop')continue
         const fontSize=(big?14:focus?12.8:med?12:11.4)+(z>.116?1:0)
         c.font=(big||focus?'700 ':'550 ')+fontSize+'px '+labelFont
         const caption=stationName(stop)
@@ -340,12 +383,14 @@ export class RailMap {
           [x+8,y-h-7,w,h],[x-w-8,y-h-7,w,h],[x+8,y+7,w,h],[x-w-8,y+7,w,h]]
         const candidates=opts.filter(b=>!this.texts.some(r=>collision(b,r,5))&&!dotBoxes.some(r=>collision(b,r,1)))
         if(!candidates.length)continue
-        const box=candidates.find(([bx,by])=>bx>=0&&by>=0&&bx+w<=v.w&&by+h<=v.h)??candidates[0]
+        const box=candidates.find(([bx,by])=>bx>=2&&by>=2&&bx+w<=v.w-2&&by+h<=v.h-2)
+        if(!box)continue
         if(!med&&!focus&&z<.092&&this.texts.some(r=>collision(r,box,14)))continue
         c.textAlign='left';c.textBaseline='middle';c.lineJoin='round'
         c.strokeStyle='#101721';c.lineWidth=4
         c.strokeText(caption,box[0]+1,box[1]+h/2+.5)
-        c.fillStyle=big?'#f5f7fa':focus?'#ffdfa0':med?'#cdd6de':'#a3b0bd'
+        const call=this.planned(line,index)
+        c.fillStyle=call==='pass'?'#b0bfd1':call?'#ffe19a':big?'#f5f7fa':focus?'#ffdfa0':med?'#cdd6de':'#a3b0bd'
         c.fillText(caption,box[0]+1,box[1]+h/2+.5)
         seen.add(stop.name)
         this.texts.push(Object.assign(box,{hit:{line,index}}))
@@ -372,23 +417,29 @@ export class RailMap {
     c.setTransform(v.ratio,0,0,v.ratio,0,0);c.clearRect(0,0,v.w,v.h)
     this.trainHits=[]
     const s=this.selected
-    const ordered=this.feed.slice().sort((a,b)=>Number(b.line===s.line.code)-Number(a.line===s.line.code)||Number(b.basis==='live')-Number(a.basis==='live'))
-    if(this.trains!=='off')for(const t of ordered){
+    const age=(now-this.feedTime)*.001
+    if(this.trains!=='off')for(const t of this.feed){
       const line=this.network[t.line]
       if(!line||!line.stops[t.from]||s.train?.id===t.id||t.to!==null&&!line.stops[t.to])continue
       const live=t.basis==='live',focus=t.line===s.line.code
       if(!live&&this.trains==='live'||this.solo&&!focus)continue
-      const at=pointAt(line.path,position(t,line,(now-this.feedTime)*.001))
+      const at=pointAt(line.path,position(t,line,age))
       const p=this.xy(at)
       const angle=at.angle+(t.dir>0?0:Math.PI)
-      const offset=v.z>.15?6:live&&t.to===null?8:0
+      const offset=t.to===null?16:v.z>.15?7:0
       const x=p.x+Math.sin(angle)*offset,y=p.y-Math.cos(angle)*offset
-      if(!this.inView(x,y)||this.texts.some(b=>inBox(b,x,y)))continue
+      if(!this.inView(x,y))continue
       if(v.z<.045&&!focus)continue
       if(v.z<.11&&!live&&!focus)continue
       if((!focus&&v.z<.09||!live&&!focus)&&t.to===null)continue
-      if(this.trainHits.some(h=>Math.hypot(h.x-x,h.y-y)<(focus?17:v.z<.12?47:24)))continue
+      const bounds:Box=[x-8,y-8,16,16]
+      if(this.texts.some(b=>collision(b,bounds)))continue
+      if(this.trainHits.some(h=>(h.x-x)**2+(h.y-y)**2<(focus?21:v.z<.12?47:24)**2))continue
       if(!focus&&v.z<.13&&!live&&this.hits.some(h=>Math.hypot(h.x-x,h.y-y)<10))continue
+      if(offset>10){
+        c.beginPath();c.moveTo(p.x,p.y);c.lineTo(x,y)
+        c.strokeStyle='#d7e5f599';c.lineWidth=1.4;c.stroke()
+      }
       c.save();c.translate(x,y);c.rotate(angle);c.lineJoin='round'
       const scale=focus?1.07:live?1:.87
       c.scale(scale,scale)
@@ -418,7 +469,7 @@ export class RailMap {
       c.fillStyle='#0b2540';c.beginPath();c.moveTo(8,0);c.lineTo(-6,6);c.lineTo(-4,0);c.lineTo(-6,-6);c.fill()
       c.restore()
     }
-    const halfWidth=isEnglish()?this.pinWidth/2+8:0
+    const halfWidth=this.pinWidth/2+8
     const needsSpace=y>v.h-(v.w<740&&!this.compactLandscape?500:275)
     const reserve=needsSpace&&x<v.w-54?50:0
     const dx=halfWidth&&x>=0&&x<=v.w?clamp(x,halfWidth,v.w-halfWidth-reserve)-x:0

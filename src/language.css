@@ -140,7 +140,7 @@ html:lang(en) .loader span{font-size:13px;text-align:center}
   #map-flags #layers{max-height:calc(100dvh - 135px);overflow-y:auto}
 }
 /* A short landscape viewport needs a clear strip of map beside the card. */
-@media (max-height:524px) and (min-width:540px) {
+@media (max-height:524px) and (min-width:460px) {
   :root{--top:43px;--pad:10px;--side:12px}
   #panel-anchor{display:flex;flex-direction:column;gap:6px;inset:8px auto 70px 10px;width:clamp(264px,40vw,315px)}
   #search{position:static;width:100%;height:32px;flex-shrink:0;font-size:12px}
@@ -179,4 +179,15 @@ html:lang(en) .loader span{font-size:13px;text-align:center}
   #map-zoom>div:nth-child(2){display:none}
   #topbar .brand img{width:29px;height:29px}
   #topbar .brand{gap:6px}
+}
+/* At phone landscape heights the route strip needs its own column so
+   Ride and Drive are visible without scrolling the card. */
+@media (max-height:378px) and (min-width:460px) {
+  #panel-anchor{bottom:18px}
+  #geography #railbar,#geography:has(.journey-source) #railbar,#geography:has(.boundary) #railbar{
+    left:calc(clamp(264px,40vw,315px) + 20px);right:10px;transform:none;width:auto;padding:0 8px
+  }
+  #railbar .line-buttons{flex:1;min-width:0}
+  .line-buttons button{flex:none}
+  #railbar .line-menu span{display:none}
 }

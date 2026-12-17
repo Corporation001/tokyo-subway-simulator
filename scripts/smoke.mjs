@@ -1,11 +1,23 @@
 // Run against the local production build or the dev server. No live feed required.
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
+import {existsSync} from 'node:fs'
 const base='http://127.0.0.1:' + Number(process.env.PORT||5287)
-const browser=await chromium.launch({executablePath:process.env.CHROME||undefined})
+const browser=await chromium.launch(process.env.CHROME?{executablePath:process.env.CHROME}:
+  existsSync(chromium.executablePath())?{}:{channel:'chrome'})
 try {
   const page=await browser.newPage({viewport:{width:1366,height:812},locale:'ja-JP',timezoneId:'Asia/Tokyo'})
   const errors=[]
+  if(process.argv.includes('--offline')){
+    await page.route('**/*',route=>{
+      const url=new URL(route.request().url())
+      if(url.origin!==base){
+        errors.push('Blocked external request')
+        return route.abort()
+      }
+      return url.pathname==='/api/live'?route.abort():route.continue()
+    })
+  }
   page.on('pageerror',err=>errors.push(err.message))
   page.on('response',r=>{if(r.status()>=400)errors.push([r.status(),new URL(r.url()).pathname])})
   const action=async label=>page.locator('[data-do="'+label+'"]:visible').first().click()

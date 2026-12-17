@@ -37,6 +37,7 @@ export class RailWorld {
   private stations=new Map<number,Station>()
   private track=new Map<number,Batch>()
   private core=-999
+  private nextPreparation=0
   private city:Skyline
   private rivers:Rivers
   traffic?:Traffic
@@ -144,7 +145,7 @@ export class RailWorld {
   private buildTrain(){
     const sim=this.sim
     this.train=makeTrain(this.course.line.code,sim.destination,sim.plan.train?.number??'21S',this.course.line.stops,
-      {calls:sim.calls.map(st=>st.stop),type:sim.plan.train?.type})
+      {calls:sim.calls.map(st=>st.stop),type:sim.service})
     this.train.setInteriorCar(this.listenerCar)
     this.scene.add(...this.train.cars)
     for(const car of this.train.cars)car.traverse(o=>{
@@ -171,6 +172,12 @@ export class RailWorld {
     this.core=-999
     this.reflectionAt=-1
     this.render()
+  }
+  gripStops(x:number,y:number){
+    if(!this.loaded||this.mode!=='cab'||prefs.mascon!=='slider')return
+    const {left,top,width,height}=this.canvas.getBoundingClientRect()
+    const hit=new T.Vector2((x-left)*2/width-1,1-(y-top)*2/height)
+    return this.train.gripStops(this.camera,hit)?.map(v=>top+(1-v)*height/2)
   }
   private attach(){
     const signal=this.signal.signal
@@ -259,15 +266,23 @@ export class RailWorld {
       }
       for(const [i,b] of this.stations)if(b.st.d<d-340||b.st.d>d+740){b.dispose();this.stations.delete(i)}
       for(const s of c.stations)if(s.d>=d-290&&s.d<d+680&&!this.stations.has(s.index)){
-        const station=new Station(c,this.kit,s,this.net,this.scene,this.renderer)
+        const run=s.index>=this.sim.calls[0].index&&s.index<=this.sim.final.index?
+          {type:this.sim.service,destination:this.sim.final.stop,pass:!this.sim.calls.includes(s)}:undefined
+        const station=new Station(c,this.kit,s,this.net,this.scene,this.renderer,run)
         this.stations.set(s.index,station)
       }
     }
-    let budget=true
+    let budget=this.sim.elapsed>=this.nextPreparation
     for(const s of this.stations.values()){
       if(s.pending){
         const immediate=!this.loaded||s.st.d-d<435
-        if(budget||immediate){s.prepare(immediate);budget=false}
+        if(budget||immediate){
+          s.prepare(immediate)
+          // Space the canvas uploads out along the approach. The near-field
+          // deadline still forces a complete platform even after a jump.
+          this.nextPreparation=this.sim.elapsed+.04
+          budget=false
+        }
       }
       if(!s.pending)s.update(s.st.index===this.sim.current.index?this.sim.doors:0)
     }
@@ -416,8 +431,8 @@ export class RailWorld {
     this.renderer.shadowMap.needsUpdate=true
     try{
       camera.update(this.renderer,this.scene)
-      this.localEnv?.dispose()
-      this.localEnv=this.pmrem!.fromCubemap(target.texture)
+      // Consecutive station probes have the same format and resolution.
+      this.localEnv=this.pmrem!.fromCubemap(target.texture,this.localEnv)
       this.reflectionAt=index
     }finally{
       this.renderer.shadowMap.autoUpdate=shadows

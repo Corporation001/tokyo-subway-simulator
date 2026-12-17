@@ -1,9 +1,11 @@
 import type {CameraType} from './game.ts'
 import {icon,action,badge,escape,basis,$,all,prefs,identityNotice,operatorLabel,type Icon} from './ui.ts'
 import {displayCode} from './identity.ts'
-import {isEnglish,lineName,modelName,stationName,tr} from './i18n.ts'
+import {isEnglish,lineName,modelName,stationName,tr,serviceType} from './i18n.ts'
 import {type Simulation,type Phase,notchLabel} from './simulation.ts'
 import {clamp,jst,km} from './lines.ts'
+import {driveKeys,emergency,fullPower,notchPosition} from './mascon.ts'
+import {drivingSide} from './train/nose.ts'
 
 export const views:[CameraType,string,string,Icon][]=[
   ['cab','運転台','Cab','Gauge'],['passenger','客室','Interior','Armchair'],['window','窓際','Window','Eye'],
@@ -42,6 +44,22 @@ const gauge=`<svg class="speed-scale" viewBox="0 0 164 110" aria-hidden="true">
     return `<path d="M ${82+x*r} ${79+y*r} L${82+x*60} ${79+y*60}" stroke="${i%5===0?'#c0c9d1':'#758394'}" stroke-width="1.5"/>`
   }).join('')}
   </svg>`
+const notchName=(n:number)=>n===emergency&&isEnglish()?'EB':notchLabel(n)
+const notchKind=(n:number)=>n===0?tr('惰行','Coast'):n>0?tr('力行','Power'):tr('制動','Brake')
+function sliderHTML(){
+  const marks=Array.from({length:fullPower-emergency+1},(_,i)=>{
+    const n=i+emergency
+    return `<span data-notch="${n}" style="top:${notchPosition(n)*100}%">${notchName(n)}</span>`
+  })
+  return `<div class="mascon-panel glass">
+    <b class="brake-end">↑ ${tr('制動','Brake')}</b>
+    <div id="mascon" role="slider" aria-orientation="vertical" aria-label="${tr('マスコン','Master controller')}"
+      aria-valuemin="${emergency}" aria-valuemax="${fullPower}" aria-valuenow="0" aria-disabled="true" tabindex="-1">
+      <div class="notches" aria-hidden="true">${marks.join('')}<i class="grip"></i></div>
+    </div>
+    <b class="power-end">↓ ${tr('力行','Power')}</b>
+  </div>`
+}
 function gaugeHTML(){
   return `<div class="speedo glass">
       <div class="dial">${gauge}<div><strong id="kmh">0</strong><small>km/h</small></div></div>
@@ -60,6 +78,8 @@ export class Hud {
   private text=new Map<string,HTMLElement>()
   private rail!:HTMLElement
   private arc!:SVGElement
+  private slider:HTMLElement|null=null
+  private mark?:HTMLElement
   private stamp=0
   hidden=false
   constructor(game:HTMLElement,sim:Simulation,start:number){
@@ -97,6 +117,7 @@ export class Hud {
             <div id="journey-progress"><i></i></div>
           </button>
           <div class="identity-notice hud-identity"><span id="hud-operator"></span>${identityNotice()}</div>
+          <div id="passing" hidden></div>
           </div>
           <div class="right-tools">
             <div class="glass game-buttons">
@@ -126,15 +147,7 @@ export class Hud {
           </div>
           <div class="console glass">
             <button id="mode-swap" data-act="swap" title="${tr('乗車・運転の切り替え（C）','Switch between riding and driving (C)')}"></button>
-            <div id="driver">
-              <button class="key-action" data-act="door" id="door"></button>
-              <div class="keys-drive">
-                <button data-act="brake" title="${tr('ブレーキ側（↓ / S）','Reduce power or increase braking (↓ / S)')}" aria-label="${tr('ブレーキ','Brake')}">${icon('ChevronsDown',19)}<span>${tr('制動','Brake')}</span></button>
-                <button data-act="neutral" title="${tr('惰行（N）','Coast (N)')}" aria-label="${tr('惰行','Coast')}">N</button>
-                <button data-act="power" title="${tr('力行側（↑ / W）','Reduce braking or increase power (↑ / W)')}" aria-label="${tr('力行','Power')}">${icon('ChevronsUp',19)}<span>${tr('力行','Power')}</span></button>
-              </div>
-              <div class="grid-n"><button data-act="emergency" title="${tr('非常ブレーキ（B）','Emergency brake (B)')}">${tr('非常','Emergency')}</button><button data-act="assist" id="assist">${tr('ブレーキ補助','Brake assist')}</button></div>
-            </div>
+            <div id="driver"></div>
             <button id="ride-info" data-act="line" title="${tr('停車駅と走行位置（L）','Stops and current position (L)')}"></button>
             <button id="follow" data-act="follow" title="${tr('実位置の参照を切り替え','Toggle live position updates')}" hidden></button>
           </div>
@@ -142,14 +155,50 @@ export class Hud {
         <div id="leg-score" class="glass" hidden></div>`
     this.rail=$('#journey-progress i',game)
     this.arc=game.querySelector<SVGElement>('#gauge-fill')!
+    this.controls()
     this.identity()
-    this.mode()
     if(scoreVisible)this.showScore()
+  }
+  controls(){
+    const {power,brake}=driveKeys[prefs.powerKey]
+    const slide=prefs.mascon==='slider'
+    const step=(act:'brake'|'power',label:string)=>{
+      const key=act==='brake'?brake:power
+      const title=act==='brake'?tr('ブレーキ側へ','Reduce power or increase braking'):tr('力行側へ','Reduce braking or increase power')
+      return `<button data-act="${act}" title="${title} (${key.label})" aria-label="${label}">${icon(key.icon,19)}<span>${label}</span></button>`
+    }
+    const neutral=`<button data-act="neutral" title="${tr('惰行（N）','Coast (N)')}" aria-label="${tr('惰行','Coast')}">N</button>`
+    const assist=tr('ブレーキ補助','Brake assist')
+    this.root.dataset.mascon=prefs.mascon
+    this.root.dataset.powerKey=prefs.powerKey
+    $('#driver',this.root).innerHTML=`
+      <button class="key-action" data-act="door" id="door"></button>
+      ${slide?sliderHTML():`<div class="keys-drive">${step('brake',tr('制動','Brake'))}${neutral}${step('power',tr('力行','Power'))}</div>`}
+      <div class="grid-n">
+        ${slide?neutral:''}
+        <button data-act="emergency" title="${tr('非常ブレーキ（B）','Emergency brake (B)')}" aria-label="${tr('非常ブレーキ','Emergency brake')}">${tr('非常',slide?'EB':'Emergency')}</button>
+        <button data-act="assist" id="assist" title="${assist}" aria-label="${assist}">${assist}</button>
+        <button data-act="horn" id="horn" title="${tr('押している間、警笛を鳴らす（K）','Hold to sound the horn (K)')}" aria-keyshortcuts="K" aria-pressed="false">${icon('Megaphone',16)}${tr('警笛','Horn')}</button>
+      </div>`
+    this.slider=this.root.querySelector('#mascon')
+    this.mark=undefined
+    this.mode()
+    $('#hint',this.root).dataset.cue=''
+  }
+  private updateLever(notch:number){
+    const slider=this.slider
+    if(!slider||this.mark?.dataset.notch===String(notch))return
+    this.mark?.classList.remove('selected')
+    this.mark=$('[data-notch="'+notch+'"]',slider)
+    this.mark.classList.add('selected')
+    slider.style.setProperty('--position',this.mark.style.top)
+    slider.setAttribute('aria-valuenow',String(notch))
+    slider.setAttribute('aria-valuetext',notch===emergency?tr('非常ブレーキ','Emergency brake'):notchKind(notch)+' '+notchName(notch))
   }
   private identity(){
     const sim=this.sim,line=sim.course.line
     const dest=escape(stationName(sim.final.stop))
-    $('.trip-title',this.root).innerHTML=`${badge(line,line.code)}<span class="trip-name">${escape(lineName(line.code))}</span>
+    $('.trip-title',this.root).innerHTML=`${badge(line,line.code)}<span class="trip-name">${escape(lineName(line.code))}${sim.plan.service||sim.plan.train?`<span class="run-type">${escape(serviceType(sim.service))}</span>`:''}</span>
       <span class="trip-dest">${tr(dest+'行','to '+dest)}</span>${icon('ChevronDown',16)}`
     $('#hud-operator',this.root).innerHTML=operatorLabel(line.code)
     this.put('next-id',displayCode((sim.stopped?sim.current:sim.target).stop.code))
@@ -161,6 +210,7 @@ export class Hud {
   mode(){
     const sim=this.sim,ride=sim.mode==='ride'
     this.root.dataset.mode=sim.mode
+    $('.console',this.root).classList.toggle('sliding',!ride&&!!this.slider)
     $('#mode-swap').innerHTML=`${icon(ride?'Armchair':'Gauge',17)}<span>${ride?tr('乗車中','Riding'):tr('手動運転','Driving')}</span><b>${ride?tr('運転する','Drive'):tr('乗車に戻る','Ride')}</b>${icon('ArrowRight',14)}`
     $('#driver').hidden=ride
     $('#ride-info').hidden=!ride
@@ -168,6 +218,7 @@ export class Hud {
     this.prev=''
   }
   view(key:CameraType,car=0,sitting=false){
+    this.root.dataset.sheet=key==='cab'?(drivingSide(this.sim.course.line.train)>0?'right':'left'):''
     all('[data-view]',this.root).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===key)))
     $('#in-car').hidden=key!=='passenger'&&key!=='window'
     this.put('car-id',tr((car+1)+' 号車','Car '+(car+1)))
@@ -207,15 +258,20 @@ export class Hud {
     this.put('when',when)
     this.put('next-name',stationName(shown))
     this.put('next-id',displayCode(shown.code))
+    const pass=sim.passing,passing=$('#passing',this.root)
+    passing.hidden=!pass
+    if(pass)this.put('passing',tr('通過　','Passing · ')+stationName(pass.stop))
     this.put('meters',nearTerminus?tr('到着','Arrived'):stopped?tr('次は ','Next · ')+stationName(target):km(Math.abs(d)))
-    this.rail.style.width=(nearTerminus?100:sim.progress*100)+'%'
+    const progress=(nearTerminus?100:sim.progress*100)+'%'
+    if(this.rail.style.width!==progress)this.rail.style.width=progress
     this.put('kmh',String(Math.round(v)))
     this.put('limit',String(limit))
-    this.put('notch',sim.notch===-9&&isEnglish()?'EB':notchLabel(sim.notch))
-    this.put('brake-kind',sim.notch===0?tr('惰行','Coast'):sim.notch>0?tr('力行','Power'):tr('制動','Brake'))
+    this.put('notch',notchName(sim.notch))
+    this.put('brake-kind',notchKind(sim.notch))
     this.arc.style.strokeDasharray=(Math.min(1,v/Math.max(80,limit))*100)+' 100'
     this.root.classList.toggle('overspeed',sim.overLimit&&sim.phase==='driving')
-    this.root.dataset.ctrl=sim.notch<0?'brake':sim.notch>0?'power':'coast'
+    const ctrl=sim.notch<0?'brake':sim.notch>0?'power':'coast'
+    if(this.root.dataset.ctrl!==ctrl)this.root.dataset.ctrl=ctrl
     this.put('ideal',String(Math.round(sim.reference)))
     this.put('braking',tr('制動距離','Braking')+' '+Math.round(sim.brakingDistance)+' m')
     this.put('time-rate',rate+'×')
@@ -224,22 +280,34 @@ export class Hud {
     const label=sim.phase==='driving'?
       (sim.autoBraking?tr('自動制動','Auto braking'):auto?tr('自動運転','Automatic'):tr('手動運転','Manual')):tr(...labels[sim.phase])
     const side=sim.phase==='open'||sim.phase==='opening'?(sim.current.side>0?tr('右側 ',' · right'):tr('左側 ',' · left')):''
-    $('span',state).textContent=isEnglish()?label+side:side+label
+    const status=isEnglish()?label+side:side+label
+    if($('span',state).textContent!==status)$('span',state).textContent=status
     state.classList.toggle('alarm',sim.phase==='missed'||sim.overLimit&&sim.phase==='driving')
     const ideal=Math.round(sim.reference)
-    const brake=sim.phase==='driving'&&v>ideal+2&&!sim.driverAssist
-    const cue=sim.phase==='missed'?tr('停止位置を修正してください','Adjust your stopping position'):
-      auto?'':sim.phase==='open'?tr('ドアを閉めて発車準備','Close the doors to depart'):
-      sim.phase==='closing'?tr('ドアが閉まります','Doors closing'):sim.phase==='closed'?tr('力行で発車','Apply power to depart'):
+    const first=!auto&&sim.phase==='driving'&&!sim.results.length
+    const stopping=d<=sim.speed**2/1.32+sim.speed*1.5+2
+    const brake=sim.phase==='driving'&&!sim.driverAssist&&(v>ideal+2||(first&&stopping&&v>ideal-2&&v>1&&sim.notch>=0))
+    const coast=first&&sim.notch>0&&v>=ideal-4&&!stopping&&!sim.autoBraking
+    const correction=sim.phase==='missed'||(sim.phase==='driving'&&sim.speed<.025&&Math.abs(d)<20)
+    const held=sim.notch===emergency
+    const creep=first&&v<.2&&d>=20&&sim.notch<=0&&!held
+    const cue=auto?'':correction?tr('停止位置を修正してください','Adjust your stopping position'):
+      sim.phase==='open'?tr('ドアを閉めて発車準備','Close the doors to depart'):
+      held&&sim.canSetNotch?(v<.2?tr('非常ブレーキを解除','Release emergency brake'):tr('非常制動中','Emergency braking')):
+      sim.phase==='closing'?tr('閉扉中 · 再開扉できます','Closing · press to reopen'):sim.phase==='closed'?tr('力行で発車','Apply power to depart'):
       sim.phase==='stopped'?tr('ドアを開けましょう','Open the doors'):
-      sim.phase==='driving'&&sim.speed<.035&&d<20?tr('停止位置まで '+d.toFixed(1)+' m',Math.abs(d).toFixed(1)+(d<0?' m past the stop marker':' m to the stop marker')):
-      brake?tr('ブレーキ　目安 '+ideal+' km/h','Brake to '+ideal+' km/h'):''
-    const kbd=sim.phase==='open'||sim.phase==='stopped'?'Space':sim.phase==='closed'?'↑':brake?'↓':''
+      brake?tr('ブレーキ　目安 '+ideal+' km/h','Brake to '+ideal+' km/h'):
+      coast?tr('目安速度です。惰行へ','Near target speed · Coast'):
+      creep?tr('力行で再発車','Apply power to move'):
+      first&&sim.notch<0&&v<ideal-5&&!stopping?tr('早めに止まりそうです。惰行へ','Braking early · Coast'):''
+    const keys=driveKeys[prefs.powerKey]
+    const kbd=correction||sim.phase==='open'||sim.phase==='stopped'||sim.phase==='closing'?'Space':
+      held?(v<.2?'N':''):sim.phase==='closed'||creep?keys.power.label[0]:brake?keys.brake.label[0]:cue&&first&&v>=.2?'N':''
     const hint=$('#hint')
     hint.hidden=!cue
-    if(cue&&hint.dataset.cue!==cue){
+    if(cue&&hint.dataset.cue!==cue+kbd){
       hint.innerHTML=escape(cue)+(kbd?'<kbd>'+kbd+'</kbd>':'')
-      hint.dataset.cue=cue
+      hint.dataset.cue=cue+kbd
     }
     if(auto){
       const wait=Math.ceil(Math.max(0,sim.dwell)+4.5)
@@ -257,18 +325,22 @@ export class Hud {
         el.innerHTML=icon('Route',15)+info+icon('ChevronRight',14)
       }
     }else{
-      const correction=sim.phase==='missed'||(sim.phase==='driving'&&sim.speed<.025&&Math.abs(d)<20)
-      const available=sim.phase==='closed'||sim.phase==='driving'
+      this.updateLever(sim.notch)
+      const available=sim.canSetNotch
       const key=sim.phase+correction+sim.driverAssist+available
       if(key!==this.prev){
         this.prev=key
         const button=$<HTMLButtonElement>('#door')
-        button.disabled=!correction&&!['open','closed','stopped'].includes(sim.phase)
+        button.disabled=!correction&&!['open','closing','closed','stopped'].includes(sim.phase)
         const label=correction?tr('停止位置を修正','Adjust stop'):sim.phase==='open'?tr('ドアを閉める','Close doors'):sim.phase==='driving'?tr('ドア閉鎖中','Doors locked'):
-          sim.phase==='closing'?tr('閉扉中','Closing doors'):sim.phase==='opening'?tr('開扉中','Opening doors'):tr('ドアを開ける','Open doors')
+          sim.phase==='closing'?tr('再開扉','Reopen doors'):sim.phase==='opening'?tr('開扉中','Opening doors'):tr('ドアを開ける','Open doors')
         button.title=button.disabled?label:label+tr('（Space）',' (Space)')
         button.innerHTML=icon(correction?'RotateCcw':sim.phase==='open'?'DoorClosed':'DoorOpen',16)+label
-        all<HTMLButtonElement>('.keys-drive button,[data-act=emergency]').forEach(b=>b.disabled=!available)
+        all<HTMLButtonElement>('.keys-drive button,[data-act=emergency],[data-act=neutral]',this.root).forEach(b=>b.disabled=!available)
+        if(this.slider){
+          this.slider.setAttribute('aria-disabled',String(!available))
+          this.slider.tabIndex=available?0:-1
+        }
         $('#assist').setAttribute('aria-pressed',String(sim.driverAssist))
       }
     }
@@ -282,9 +354,10 @@ export class Hud {
     container.hidden=false
     container.innerHTML=`<article class="glass route-board">
       <header>${badge(l,l.code)}<b>${escape(lineName(l.code))}${escape(tr('　'+dest+'行',' to '+dest))}</b>${act('route-close',tr('閉じる','Close'),'X')}</header>
-      <p>${escape(modelName(l))}${tr(' ・ ',' · ')}${l.train.count}${tr('両　 ',' cars · ')}${escape(source)}</p>
+      <p>${escape(serviceType(sim.service))} · ${escape(modelName(l))}${tr(' ・ ',' · ')}${l.train.count}${tr('両　 ',' cars · ')}${escape(source)}</p>
       ${verticalProfile(sim)}
-      <div class="call-list">${sim.calls.map(s=>{
+      <div class="call-list">${sim.course.stations.slice(sim.calls[0].index,sim.final.index+1).map(s=>{
+        if(!sim.calls.includes(s))return `<div class="call skip${s.d<sim.position?' past':''}"><span><i></i></span><small>${displayCode(s.stop.code)}</small><b>${escape(stationName(s.stop))}</b><em>${s.d<sim.position?tr('通過済','Passed'):tr('通過','Pass')}</em></div>`
         const state=s.index<sim.current.index?'past':s.index===sim.current.index?'now':s.index===sim.target.index?'next':''
         const depth=s.platformDepth
         const meters=depth==null?'':Math.abs(depth).toFixed(1)+' m'
@@ -295,7 +368,9 @@ export class Hud {
       <div class="route-footer"><span>${Math.round(sim.distanceTravelled).toLocaleString(tr('ja-JP','en-US'))} m ${tr('走行','traveled')}</span><button data-act="route-close">${tr('走行に戻る','Back to trip')} ${icon('ArrowRight',16)}</button></div>
       <div class="identity-notice menu-identity">${identityNotice()}</div>
     </article>`
-    $('.call.now')?.scrollIntoView({block:'center'})
+    const focus=$('.call:not(.past):not(.now)',container)??$('.call.now',container)
+    const scrolling=$('.call-list',container)
+    if(focus)scrolling.scrollTop=focus.getBoundingClientRect().top-scrolling.getBoundingClientRect().top-scrolling.clientHeight*.4
   }
   pause(end=false){
     const s=this.sim,line=s.course.line

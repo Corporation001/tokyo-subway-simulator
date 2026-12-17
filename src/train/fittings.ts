@@ -1,5 +1,9 @@
-import {CoachMesh,alloy,board,chrome,control,desk,flatAt,gel,light,rail,rubber,sides,topAt,trim,type Surface,type V} from './geometry'
-import {placard} from './printing'
+import {emergency,fullPower} from '../mascon.ts'
+import {CoachMesh,alloy,board,chrome,control,desk,flatAt,gel,light,rail,rubber,sides,sticker,topAt,trim,type Surface,type V} from './geometry'
+import {notchScale,placard} from './printing'
+
+// Location of the stem at the slot, relative to the cab centreline, floor and nose.
+export const masterGate={x:-.014,y:.73,neutral:.9,pitch:.0145} as const
 
 export function cabFittings(m:CoachMesh,x:number,z:number,b:number,d:number) {
   const base=b+.711
@@ -35,12 +39,16 @@ export function cabFittings(m:CoachMesh,x:number,z:number,b:number,d:number) {
   m.rod(control,0x28587c,doc(.024)(.115,-.08),doc(.024)(.115,.092),.0058,8)
   m.rod(alloy,0xb8b5aa,doc(.024)(.115,-.095),doc(.024)(.115,-.08),.0013,7,.0058)
   m.rod(trim,0x454b50,doc(.024)(.115,.087),doc(.024)(.115,.12),.0068,8)
-  // Anti-slip bezel, physical notch index and a screw-fastened controller plate.
-  m.housing(trim,0x293031,[x-.022,base+.001,z+.87],[.142,.016,.284],.013,'y')
-  m.housing(rubber,0x0b0f10,[x-.022,base+.012,z+.87],[.061,.009,.245],.016,'y')
-  m.sticker(board,placard.notch,topAt(base+.016),x+.023,z+.875,.033,-.244)
+  // The longer brake range puts neutral two pitches behind the centre of the slot.
+  const gate=masterGate,mid=z+gate.neutral+(emergency+fullPower)*gate.pitch/2,slot=x+gate.x
+  m.housing(control,0x3e4748,[x-.053,b+.713,mid],[.2,.018,.274],.012,'y')
+  m.housing(rubber,0x101517,[slot,b+.721,mid],[.065,.01,.25],.012,'y')
+  for(const s of sides)m.box(rail,0x94948e,[slot+s*.034,b+.724,mid],[.003,.004,.235])
+  // Keep the notch labels to the left of the grip from the driver's eye point.
+  m.housing(trim,0x606568,[x-.113,b+.723,mid],[.063,.008,.23],.006,'y')
+  m.sticker(sticker,placard.notch,topAt(b+.7275),x-.113,mid,.054,-gate.pitch*notchScale.length)
   for(const s of sides)for(const t of sides)m.rod(alloy,0x979890,
-    [x-.022+s*.061,base+.008,z+.871+t*.131],[x-.022+s*.061,base+.011,z+.871+t*.131],.004,7)
+    [x-.053+s*.087,b+.721,mid+t*.124],[x-.053+s*.087,b+.725,mid+t*.124],.004,7)
   m.sticker(board,placard.turnLabel,topAt(base+.006),x-.393,z+.783,.172,-.038)
   m.sticker(board,placard.buttonLabel,topAt(base+.006),x-.264,z+.931,.203,-.036)
   m.sticker(board,placard.lockLabel,flatAt(z+1.023),x-.307,b+.602,.217,.037)

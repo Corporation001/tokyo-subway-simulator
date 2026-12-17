@@ -9,10 +9,38 @@ import {mix,smoothstep} from '../src/lines.ts'
 import {exterior} from '../src/scene/exterior.ts'
 import {Clearance} from '../src/scene/clearance.ts'
 import {spans,onTruss} from '../src/scene/bridges.ts'
+import {Batch} from '../src/scene/geometry.ts'
+import {Station} from '../src/scene/station.ts'
+import {BoxGeometry,Matrix4,MeshBasicMaterial} from 'three'
 const data=n=>readFileSync(new URL('../public/data/'+n,import.meta.url))
 const T=networkFrom(JSON.parse(data('rail.json'))).T
 const paths=JSON.parse(data('courses.json'))
 const {roads,banks,buildings}=JSON.parse(gunzipSync(data('riverside.bin')))
+test('platform doors return to the same endpoints after partial reversals at distant world coordinates',()=>{
+  const shape=new BoxGeometry(),mat=new MeshBasicMaterial()
+  const leaf=new Batch(null,{material:()=>mat})
+  leaf.add(shape,'door',new Matrix4().makeRotationY(.73).setPosition(14312,1.8,-9036),0xffffff)
+  leaf.finish()
+  const matrix=leaf.group.children[0].instanceMatrix.array
+  const base=matrix.slice()
+  const station={slideA:leaf,slideB:{slide(){}},steps:{slide(){}},t:{doorWidth:1.3},last:0}
+  const update=open=>Station.prototype.update.call(station,open)
+  update(1)
+  const open=matrix.slice()
+  assert.ok(Math.abs(Math.hypot(open[12]-base[12],open[14]-base[14])-.93)<.001)
+  for(let n=0;n<12;n++){
+    for(let j=1;j<=180;j++)update(1-.78*j/180)
+    for(let j=1;j<=126;j++)update(.22+.78*j/126)
+    assert.deepEqual(matrix,open)
+    update(.000006);update(0)
+    assert.equal(station.last,0)
+    assert.deepEqual(matrix,base)
+    update(.999994);update(1)
+    assert.equal(station.last,1)
+    assert.deepEqual(matrix,open)
+  }
+  leaf.dispose();mat.dispose();shape.dispose()
+})
 function wet(x,z){
   return banks.some(ring=>{
     let hit=false

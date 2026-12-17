@@ -111,6 +111,12 @@
 .call.now{color:var(--amber)}
 .call.now i{background:white;width:16px;height:16px;box-shadow:0 0 10px var(--route)}
 .call.past{opacity:.45}
+.call.skip{height:33px;color:#bcc9d8}
+.call.skip b{font-size:13px;font-weight:450}
+.call.skip i{width:9px;height:2px;border:0;background:var(--route)}
+.call.next,.call.next em{color:#8be3c1}
+.run-type{display:block;white-space:normal;color:#ffca74;font-size:12px;line-height:1.25;margin-top:2px}
+#passing{justify-self:start;padding:6px 11px;border-radius:8px;background:#161b25f5;color:#ffd082;border-left:3px solid var(--route);font-weight:650;font-size:14px}
 .call small{width:34px;color:#a0afbf;font-weight:550}
 .call em{font-style:normal;font-size:12px;margin-left:auto;color:#a0afbf;margin-right:8px}
 .route-footer{padding:15px 0 0;font-size:12px;color:#aebed0}

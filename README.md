@@ -8,7 +8,16 @@ Drive or ride Tokyo's 13 subway lines and the Hōnanchō branch in a browser. Pi
 
 This is an unofficial personal project built with Codex, TypeScript, Three.js and Web Audio. Track paths follow geographic data for each direction. Station interiors, rolling stock, signals, sound and gradients are approximations. For actual travel, consult the operators.
 
-## Language in v1.1
+## Try a rapid or express train in v1.2.0
+
+Open **Service & stops** on the map to see trains available from your starting station in the chosen direction. If you start at Ginza, try one of the sample trips.
+
+- Take the **Fukagawa Line Rapid** from Toyocho to Nishi-funabashi. You pass Minami-sunamachi, Nishi-kasai and Kasai before stopping at Urayasu.
+- Take the **Yasukuni-dori Line Express** from Shinjuku to Motoyawata. You pass Shinjuku-sanchome and Akebonobashi before stopping at Ichigaya.
+
+In either ride or drive mode, tap the station name at the top left or press **L** to see which stations you pass. The cab sheet lists scheduled stops. The distance counts down to your next stop. Free play uses representative stopping patterns from the bundled schedules. When you select a train already on the map, you follow that train’s stopping pattern.
+
+## Language
 
 Select **日本語** or **EN** on the map. During a trip, press **G** to open the map, switch language, then resume in the same seat or cab. The simulator remembers this choice on your device. A shared link ending in `?lang=en` or `?lang=ja` overrides it for that visit. Otherwise, the first visit follows your browser’s language preferences.
 
@@ -17,16 +26,27 @@ Search by English or Japanese station name, or use a station code like **AY09**.
 ## First ride
 
 1. Start at **銀座 Ginza (AY09)** toward **浅草 Asakusa**. Select **Ride** to board. The doors close automatically.
-2. Use **1** for the cab or **2** for the cabin. Press **C** to take over. Use **↑** for power, **N** to coast and **↓** to brake. At a stop, use **Space** for the doors.
+2. Use **1** for the cab or **2** for the passenger area. Press **C** to take over. At a stop, use **Space** for the doors.
 3. For the transition from tunnel to daylight, select the **Fukagawa Line (FK)** and ride from **南砂町 Minami-sunamachi** toward **西葛西 Nishi-kasai**.
+
+### Driving
+
+Pull the slider on the right or the handle in the cab down for power. Push up to brake. The handle stays in place when you let go. You can also tap a notch on the slider.
+
+In **Settings**, choose **Master controller** and **Power keys** independently. Browsers with saved v1.1 settings keep the buttons and classic keys (**↑ / W** for power, **↓ / S** for braking). To try the new controls, select **Vertical slider** and **↓ / S · Pull**.
 
 | Control | Action |
 | --- | --- |
 | **Drive** | Start as driver. Close the doors with Space and wait for the interlock before applying power. |
+| **Space** or the door button | Open or close the doors. Press again during closing to reopen them from their current position. |
+| **K** or **Horn** | Hold to sound the horn. Release to let it fade. |
+| **↓ / S**, **↑ / W** | Step toward power or braking, respectively, with the default keys |
+| **N**, **B** | Coast or apply the emergency brake |
 | **1–5** or **V** | Cab, Interior, Window, Exterior and Front views |
 | **W A S D** | Walk while standing in the passenger area |
 | **Drag** / **wheel** / **R** | Look around, zoom or reset the view |
 | **G** / **L** | Map or route profile |
+| **T** | Cycle through 1×, 2× and 4× speed |
 | **P** / **H** / **M** | Pause, toggle HUD or mute |
 
 <p><img src="docs/images/en-map.png" width="49%" alt="English network map with the Aoyama Line selected"> <img src="docs/images/en-train.png" width="49%" alt="Fukagawa Line crossing the river"></p>
@@ -47,6 +67,7 @@ npm start
 Open [127.0.0.1:5287](http://127.0.0.1:5287/). For development, run `npm run dev` instead of the build and start commands. Stop one server before starting the other. Both listen on loopback and accept a `PORT` override.
 
 - `npm test` runs offline tests for route geometry, all train types, driving, audio and feed handling.
+- `npm run verify` runs the offline tests, builds a separate copy and checks the Worker, cab labels, controller, rapid and express trips, door reversal, horn, frame timing and audio output in Chrome or Playwright Chromium. Local reports go in `artifacts/verification/`.
 - `npm run test:browser` checks station search, boarding, language changes mid-trip, acceleration, driving and exiting. Leave the server running in another terminal. Set `CHROME` to a local Chrome executable or run `npx playwright install chromium` first.
 - `npm run test:live` makes network requests to check the service providers. Interruptions and overnight closures can affect the result.
 

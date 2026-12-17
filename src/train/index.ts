@@ -1,4 +1,4 @@
-import { Group, Mesh, Vector3, type BufferGeometry } from 'three'
+import { Group, Mesh, Vector3, type BufferGeometry, type Camera, type Vector2 } from 'three'
 import { getTrainSpec } from './fleet'
 import { CoachMesh, clamp } from './geometry'
 import { makeCoatings } from './coatings'
@@ -6,7 +6,7 @@ import { printing, type StopLabel, type RunLabels } from './printing'
 import { carSpace, roof, sidesAndDoors } from './shell'
 import { passengerSpace } from './interior'
 import { nose } from './nose'
-import { cabPosition, driverCab, masterHandle, masterPosition } from './cab'
+import { cabPosition, driverCab, masterHandle, setMasterPosition, gripStops } from './cab'
 import { equipment, pantograph } from './equipment'
 
 export { getTrainSpec, type TrainSpec } from './fleet'
@@ -24,6 +24,8 @@ export interface Train {
   /** Lead-car eye positions, looking in the direction of travel. */
   cab:Vector3
   passenger:Vector3
+  /** Project the picked point on the handle at each detent, in camera coordinates. */
+  gripStops:(camera:Camera,point:Vector2)=>number[]|undefined
   /** Select the visible passenger interior without moving any axle or parent transform. */
   setInteriorCar:(index:number)=>void
   refreshLanguage:()=>void
@@ -111,7 +113,7 @@ export function makeTrain(code:string,destination:string,service:string,stops:re
         const leverMesh=new CoachMesh()
         masterHandle(leverMesh)
         lever=remember(leverMesh.build(materials.coatings,'master controller'))
-        lever.position.copy(masterPosition(f))
+        setMasterPosition(lever,f,0)
         saloon.add(lever)
       }
       saloons.set(type,saloon)
@@ -132,6 +134,7 @@ export function makeTrain(code:string,destination:string,service:string,stops:re
     // Standing at the last vestibule, just inside the doorway,
     // keeps the near straps and hanging cards at the scale of the real car.
     cab:cabPosition(f),passenger:new Vector3(-.038,f.floor+1.48,f.doors.at(-1)!+.055),
+    gripStops:(camera,point)=>lever&&gripStops(lever,f,camera,point),
     setInteriorCar,
     refreshLanguage:prints.refreshLanguage,
     update(speed,notch,left,right,time,next,atStation,lineSpeed){
@@ -145,8 +148,9 @@ export function makeTrain(code:string,destination:string,service:string,stops:re
       materials.motion.z=clamp(speed/68)*.015
       lastSpeed=speed
       lastTime=time
-      if(lever)lever.rotation.x=-clamp(notch,-9,5)*.069
-      if(!distant)prints.update(speed,Math.round(notch),l,r,next,atStation,Math.round(lineSpeed??0))
+      const detent=Math.round(notch)
+      if(lever)setMasterPosition(lever,f,detent)
+      if(!distant)prints.update(speed,detent,l,r,next,atStation,Math.round(lineSpeed??0))
     },
     dispose(){
       if(disposed)return

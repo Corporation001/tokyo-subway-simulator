@@ -4,10 +4,10 @@ import {random} from './geometry.ts'
 import type {Preferences} from '../ui.ts'
 export const font='"Noto Sans JP Variable","Yu Gothic UI",sans-serif'
 export const latin='"Inter Variable",Arial,sans-serif'
-export function canvasMap(w:number,h:number,draw:(ctx:CanvasRenderingContext2D,w:number,h:number)=>void){
+export function canvasMap(w:number,h:number,draw:(ctx:CanvasRenderingContext2D,w:number,h:number)=>void,readBack=false){
   const canvas=document.createElement('canvas')
   canvas.width=w;canvas.height=h
-  const ctx=canvas.getContext('2d')!
+  const ctx=canvas.getContext('2d',{willReadFrequently:readBack})!
   draw(ctx,w,h)
   const tex=new T.CanvasTexture(canvas)
   tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8

@@ -88,8 +88,9 @@ const services=new Map(Object.entries({
 export function serviceType(jp:string){
   const label=displayText(jp)
   if(!isEnglish()||!label)return label
-  return services.get(label)??'Service type unavailable'
+  return serviceEnglish(label)
 }
+export const serviceEnglish=(jp:string)=>services.get(displayText(jp))??'Service type unavailable'
 
 type Status=Feed['lines'][string]
 export function statusMessage(s?:Status){

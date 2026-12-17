@@ -41,6 +41,59 @@ dialog::backdrop{background:#050b1399;backdrop-filter:blur(5px)}
 .pills button{height:32px;flex:1;color:#9dabbc;font-size:12.5px;font-weight:540;white-space:nowrap;border-radius:6px}
 .pills button[aria-pressed=true]{background:#2e3948;color:white}
 .pills button:hover{color:white}
+.journey-source b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.journey-source span{flex:none}
+.run-choice b{color:#80e6c1;font-size:13px}
+.run-choice.fast b{color:#ffbc69}
+#modal[data-kind=pattern]{width:min(510px,calc(100% - 24px));max-height:92dvh}
+#modal[data-kind=pattern] #dialog-content{display:flex;flex-direction:column;padding:0;min-height:0}
+.pattern-head,.pattern-footer{flex:none;padding:14px 20px}
+.pattern-head{border-bottom:1px solid var(--stroke)}
+.pattern-route,.pattern-tabs,.pattern-stop,.pattern-routes button{display:flex;align-items:center}
+.pattern-route{gap:12px}
+.pattern-route small,.pattern-count,.pattern-routes p{display:block;color:#b5c1d1;font-size:12px;line-height:1.55}
+.pattern-route strong{display:block;font-size:16px;margin-top:2px;line-height:1.35}
+.pattern-route strong span{color:#abb9ca;font-weight:450;font-size:13px}
+.pattern-tabs{gap:6px;margin:13px 0 8px;flex-wrap:wrap}
+.pattern-tabs button{color:#d7e3ee;background:#253140;border:1px solid #455367;min-height:36px;padding:6px 12px;border-radius:8px;font-size:14px;font-weight:620}
+.pattern-tabs button[aria-pressed=true]{color:#201b12;background:var(--amber);border-color:var(--amber)}
+.pattern-tabs button:hover{border-color:#ffcf69}
+.pattern-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.pattern-routes{padding:0 20px;background:#111922}
+.pattern-routes summary{padding:13px 0;cursor:pointer;font-weight:620;font-size:14px;color:#ffbf62}
+.pattern-routes p{margin:0 0 10px}
+.pattern-routes button{border-top:1px solid var(--stroke);text-align:left;gap:9px;width:100%;font-size:13px;padding:9px 0}
+.pattern-routes .badge{--size:26px;border-width:3px}
+.pattern-routes b{margin-left:auto;color:#ffbd59;font-size:12px;flex:none;max-width:34%}
+.pattern-routes button:hover span{color:#ffbd59}
+.pattern-list{padding:9px 20px}
+.pattern-stop{min-height:37px;gap:13px;font-size:14px}
+.pattern-stop small{font-variant-numeric:tabular-nums;min-width:40px;color:#b5c3d3;font-size:12px}
+.pattern-stop span{margin-left:auto;white-space:nowrap;font-size:13px}
+.pattern-stop b{font-weight:620}
+.pattern-stop i{display:grid;position:relative;align-self:stretch;place-items:center;width:17px;flex:none}
+.pattern-stop i::before,.pattern-stop i::after{content:"";position:absolute}
+.pattern-stop i::before{width:3px;background:var(--pattern);top:0;bottom:0}
+.pattern-stop:first-child i::before{top:50%}
+.pattern-stop:last-child i::before{bottom:50%}
+.pattern-stop i::after{width:8px;height:8px;border-radius:50%;background:white;border:3px solid var(--pattern)}
+.pattern-stop.skip{color:#9cabbf;min-height:30px}
+.pattern-stop.skip i::after{width:9px;height:2px;border:0;border-radius:0;background:var(--pattern)}
+.pattern-stop.skip b{font-size:13px;font-weight:440}
+.pattern-footer{border-top:1px solid var(--stroke)}
+#apply-run{width:100%;min-height:42px}
+@media(max-width:420px),(max-height:520px){
+  .pattern-head,.pattern-footer{padding:9px 12px}
+  .pattern-list,.pattern-routes{padding-inline:12px}
+  .pattern-stop{gap:7px}
+  .pattern-route strong{font-size:14px}
+  .pattern-tabs{margin:8px 0 6px}
+  .pattern-tabs button{font-size:13px;min-height:34px;padding:5px 8px}
+}
+@media(max-height:480px){
+  #modal[data-kind=pattern] #dialog-content{display:block;overflow:auto}
+  .pattern-footer{position:sticky;bottom:0;background:#151c26}
+}
 .slider{gap:8px}
 .slider input,.slider select{accent-color:var(--amber);flex:1}
 .slider span{font-variant-numeric:tabular-nums;width:45px;text-align:right}

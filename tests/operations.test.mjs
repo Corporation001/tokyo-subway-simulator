@@ -56,6 +56,28 @@ test('manual door interlock, traction and emergency brake, auto recovery',()=>{
   s.recover();assert.equal(s.phase,'stopped');s.useDoor();s.step(3)
   assert.equal(s.current.i,9);assert.equal(s.doors,1);assert.equal(s.score,0)
 })
+test('the interlock rejects invalid input and holding emergency engages it just once',()=>{
+  const c=course(),s=new Simulation(c,{line:c.line,start:8,dir:1},'drive')
+  const events=[]
+  s.events=name=>events.push(name)
+  assert.equal(s.setNotch(5),false)
+  s.useDoor();s.step(2)
+  assert.equal(s.setNotch(1),false)
+  s.step(2)
+  assert.equal(s.setNotch(NaN),false)
+  assert.equal(s.setNotch(-9),true)
+  assert.equal(s.setNotch(-10),false)
+  assert.equal(s.notch,-9)
+  assert.equal(events.filter(e=>e==='brake').length,1)
+  assert.equal(s.setNotch(0),true)
+  assert.equal(s.setNotch(5),true)
+  assert.equal(s.phase,'driving')
+  assert.equal(s.setNotch(6),false)
+  assert.equal(s.notch,5)
+  s.switchMode()
+  assert.equal(s.setNotch(-9),false)
+  assert.equal(s.notch,0)
+})
 test('reverse boarding, interpolation and express calls',()=>{
   const c=course('S',-1)
   const train={from:18,to:17,progress:.46,segmentSeconds:90,destinationIndex:13,dir:-1,stopIndices:[18,16,13]}
@@ -64,6 +86,58 @@ test('reverse boarding, interpolation and express calls',()=>{
   const s=new Simulation(c,{line:c.line,start:18,dir:-1,train},'ride')
   assert.equal(s.phase,'driving');assert.equal(s.target.i,16)
   s.step(900);assert.equal(s.phase,'end');assert.equal(s.current.i,13);assert.equal(s.results.length,2)
+})
+
+test('boarding an express at a pass-through platform keeps the reported position and previous call separate',()=>{
+  for(const dir of [1,-1])for(const moving of [true,false]){
+    const c=course('S',dir)
+    const stops=dir===1?[0,3,5]:[5,3,0]
+    const from=stops[0]+dir
+    const train={from,to:moving?from+dir:null,progress:moving?.03:0,dir,
+      type:'急行',destinationIndex:stops.at(-1),stopIndices:stops}
+    const s=new Simulation(c,{line:c.line,start:from,dir,train},'ride')
+    const p=c.stations[c.travelIndex(from)],next=c.stations[p.index+1]
+    assert.deepEqual(s.calls.map(st=>st.i),stops)
+    assert.equal(s.current.i,stops[0])
+    assert.equal(s.target.i,3)
+    assert.equal(s.passing.i,from)
+    assert.ok(Math.abs(s.position-(p.d+train.progress*(next.d-p.d)))<.001)
+    assert.equal(s.phase,'driving')
+    assert.equal(s.doors,0)
+    assert.equal(s.speed>0,moving)
+    s.step(900)
+    assert.equal(s.phase,'end')
+    assert.equal(s.results.length,2)
+  }
+})
+
+test('a manual reopen reverses from the current door gap, never unlocks the wrong side or permits traction',()=>{
+  for(const t of [.16,1.48,1.67,2.4,3.21,3.52]){
+    const c=course(),s=new Simulation(c,{line:c.line,start:8,dir:1},'drive')
+    const events=[]
+    s.events=event=>events.push(event)
+    s.useDoor();s.step(t)
+    const initial=s.doors
+    s.useDoor()
+    assert.equal(s.phase,'opening')
+    assert.equal(s.doors,initial)
+    assert.equal(s.setNotch(5),false)
+    s.useDoor()
+    let before=initial
+    for(let i=0;i<160&&s.phase==='opening';i++){
+      s.step(1/60)
+      assert.ok(s.doors>=before&&s.doors-before<.02)
+      assert.equal(s.left,0)
+      assert.equal(s.right,s.doors)
+      assert.equal(s.speed,0)
+      before=s.doors
+    }
+    assert.deepEqual(events,['close','reopen','opened'])
+    assert.equal(s.phase,'open');assert.equal(s.doors,1)
+    s.useDoor();s.step(3.7)
+    assert.equal(s.setNotch(1),true)
+    s.step(1);s.useDoor();assert.equal(s.doors,0)
+  }
 })
 
 test('carried live estimate never overrides the controller or fast forward',()=>{

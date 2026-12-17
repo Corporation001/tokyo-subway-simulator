@@ -1,4 +1,4 @@
-import {TrainFront,TrainFrontTunnel, TramFront, Map as MapIcon, Activity, Volume2, VolumeOff, Fullscreen, Minimize,
+import {TrainFront,TrainFrontTunnel, TramFront, Map as MapIcon, Activity, Volume2, VolumeOff, Fullscreen, Minimize, Megaphone,
  Settings2, Settings, CircleHelp, Compass, Layers, LocateFixed, Scan, Maximize, Plus, Minus, ChevronDown, ChevronUp, ArrowUpDown,
  ChevronRight, ChevronLeft, Search, X, List, Check, CheckCheck, ArrowRight, ArrowLeft, Radio, RadioTower, Circle,
  Gauge, Armchair, Users, Gamepad2, Pause, Play, FastForward, RotateCcw, RefreshCw, Info, Clock, WifiOff, DoorOpen, DoorClosed,
@@ -6,9 +6,9 @@ import {TrainFront,TrainFrontTunnel, TramFront, Map as MapIcon, Activity, Volume
  ListFilter, Route, MousePointer2, PanelLeftClose, PanelLeftOpen, Sun, Moon, Sunset, CircleCheck, ExternalLink} from 'lucide'
 import {type Line,type Feed,type Vehicle} from './lines.ts'
 import {displayCode,displayText,operatorSvg} from './identity.ts'
-import {tr,operatorName,stationName,isEnglish} from './i18n.ts'
+import {tr,operatorName,stationName} from './i18n.ts'
 
-const icons={TrainFront,TrainFrontTunnel,TramFront,MapIcon,Activity,Volume2,VolumeOff,Fullscreen,Minimize,
+const icons={TrainFront,TrainFrontTunnel,TramFront,MapIcon,Activity,Volume2,VolumeOff,Fullscreen,Minimize,Megaphone,
  Settings2, Settings,CircleHelp,Compass,Layers,LocateFixed,Scan,Maximize,Plus,Minus,ChevronDown,ChevronUp,ArrowUpDown,
  ChevronRight,ChevronLeft,Search,X,List,Check,CheckCheck,ArrowRight,ArrowLeft,Radio,RadioTower,Circle,
  Gauge,Armchair,Users,Gamepad2,Pause,Play,FastForward,RotateCcw,RefreshCw,Info,Clock,WifiOff,DoorOpen,DoorClosed,
@@ -38,18 +38,28 @@ export const rowText=(t:Vehicle,line:Line)=>stationName(line.stops[t.from])+(t.t
 export const dataBadge=(t:Vehicle)=>`<em class="src ${t.basis}">${basis(t)}</em>`
 export const volumeIcon=(muted:boolean)=>icon(muted?'VolumeOff':'Volume2',19)
 export function clockText(t:string){return t.slice(0,5)+'<small>'+t.slice(5)+'</small>'}
-export type Preferences={muted:boolean;volume:number;quality:'auto'|'high'|'low';light:'real'|'day'|'dusk'|'night';assist:boolean;shake:boolean}
-export const defaults:Preferences={muted:false,volume:.74,quality:'auto',light:'real',assist:false,shake:true}
-export const prefs:Preferences={...defaults}
-try{Object.assign(prefs,JSON.parse(localStorage.getItem('ts:prefs:v1')||'{}'))}catch{}
+export type Preferences={
+  muted:boolean;volume:number;quality:'auto'|'high'|'low';light:'real'|'day'|'dusk'|'night';assist:boolean;shake:boolean
+  mascon:'slider'|'buttons';powerKey:'down'|'up'
+}
+export const defaults:Preferences={muted:false,volume:.74,quality:'auto',light:'real',assist:false,shake:true,mascon:'slider',powerKey:'down'}
+export function readPreferences(raw?:string|null):Preferences{
+  try{
+    const saved=JSON.parse((raw===undefined?localStorage.getItem('ts:prefs:v1'):raw)||'null')
+    if(saved&&typeof saved==='object'&&!Array.isArray(saved)){
+      // v1.1 stored the other preferences but had a fixed ↑ / W for power.
+      const legacy=!('mascon' in saved||'powerKey' in saved)&&Object.keys(defaults).some(k=>k in saved)
+      return {...defaults,...saved,mascon:legacy||saved.mascon==='buttons'?'buttons':'slider',
+        powerKey:legacy||saved.powerKey==='up'?'up':'down'}
+    }
+  }catch{}
+  return {...defaults}
+}
+export const prefs=readPreferences()
 export function savePrefs(){try{localStorage.setItem('ts:prefs:v1',JSON.stringify(prefs))}catch{}}
 let timer=0
 export function toast(message:string,duration=3100){
   const el=$('#toast')
   el.textContent=displayText(message);el.hidden=false
   window.clearTimeout(timer);timer=window.setTimeout(()=>el.hidden=true,duration)
-}
-export function showError(e:unknown){
-  console.error(e)
-  toast(isEnglish()?'Unable to load the 3D scene. Check your connection and WebGL 2 support.':e instanceof Error?e.message:'読み込み中にエラーが発生しました',6500)
 }
