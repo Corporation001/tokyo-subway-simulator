@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#0c1017">
-    <meta name="application-version" content="1.2.1">
+    <meta name="application-version" content="1.2.2">
     <title>東京の地下鉄シミュレーター ｜ 非公式・個人制作</title>
     <meta name="robots" content="noindex, nofollow">
     <meta name="referrer" content="no-referrer">
@@ -23,8 +23,17 @@
           cache: 'no-store', signal: AbortSignal.timeout(11500)
         }).catch(() => null)
       }
+      // A trip link may open any line. Let its validated selection request
+      // the right train picture instead of preloading an unused default.
+      if (!new URLSearchParams(location.search).has('line')) {
+        const cover = document.createElement('link')
+        cover.rel = 'preload'
+        cover.as = 'image'
+        cover.fetchPriority = 'high'
+        cover.href = '/art/photo/G.webp'
+        document.head.append(cover)
+      }
     </script>
-    <link rel="preload" href="/art/photo/G.webp" as="image" fetchpriority="high">
     <style>
       html,body{background:#0c1017;margin:0;color:white}
       #boot{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;padding:16px;text-align:center;font:16px/1.6 system-ui,sans-serif}

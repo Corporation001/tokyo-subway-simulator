@@ -1,12 +1,15 @@
 import {clamp, destIndex, mix, progressAt, type Journey, type Vehicle} from './lines.ts'
 import type {Course,Platform} from './course.ts'
 import {emergency,fullPower,notchCode} from './mascon.ts'
-import {serviceName,serviceStops} from './services.ts'
+import {lastCall,serviceName,serviceStops} from './services.ts'
 
 export type Phase='open'|'closing'|'closed'|'driving'|'stopped'|'opening'|'missed'|'end'
 export type Mode='ride'|'drive'
 export type EventName='close'|'lock'|'unlock'|'reopen'|'opened'|'depart'|'arrival'|'brake'|'miss'|'approach'|'change'
-export type Result={name:string;error:number;corrected:boolean;time:number;maxSpeed:number;score:number;automatic:boolean}
+export type Result={
+  from:number;to:number;name:string;error:number;corrected:boolean;assisted:boolean
+  time:number;maxSpeed:number;score:number;automatic:boolean
+}
 export const notchLabel=(n:number)=>n===emergency?'非常':notchCode(n)
 export const smooth=(t:number)=>.5-.5*Math.cos(clamp(t,0,1)*Math.PI)
 export const arrivalWindow=1.25
@@ -43,6 +46,7 @@ export class Simulation {
   private maximum=0
   private sped=0
   private corrected=false
+  private assisted=false
   private manual=true
   private followError=0
   private referenceHold=false
@@ -58,14 +62,7 @@ export class Simulation {
     this.final=stations[last>segment?last:stations.length-1]
     if(segment>=this.final.index) throw new RangeError('Choose the other direction at the terminal')
     const indices=serviceStops(plan)??[]
-    // A moving express is reported between adjacent stations. Its most
-    // recent station on the map may be a platform it never calls at.
-    let start=segment
-    if(train&&indices.length&&!indices.includes(plan.start)){
-      for(let i=segment-1;i>=0;i--){
-        if(indices.includes(stations[i].i)){start=i;break}
-      }
-    }
+    const start=course.travelIndex(lastCall(plan))
     this.calls=stations.filter(st=>st.index>=start&&st.index<=this.final.index&&
       (st.index===start||st.index===this.final.index||!indices.length||indices.includes(st.i)))
     this.current=this.calls[0];this.target=this.calls[1]
@@ -133,7 +130,7 @@ export class Simulation {
     if(this.current.index>=this.final.index)return
     this.target=this.nextStop()
     this.setStage('driving');this.events('depart')
-    this.corrected=false;this.sped=0;this.maximum=0
+    this.corrected=false;this.assisted=false;this.sped=0;this.maximum=0
     this.announcer=false;this.legTime=this.elapsed;this.manual=this.mode==='drive'
   }
   switchMode(){
@@ -173,7 +170,8 @@ export class Simulation {
   }
   private arrive(){
     this.lastError=this.position-this.target.d
-    this.results.push({name:this.target.stop.name,error:this.lastError,corrected:this.corrected,
+    this.results.push({from:this.current.i,to:this.target.i,name:this.target.stop.name,
+      error:this.lastError,corrected:this.corrected,assisted:this.assisted,
       time:this.elapsed-this.legTime,maxSpeed:this.maximum,automatic:!this.manual,
       score:this.corrected?0:Math.max(0,Math.round(100-35*Math.abs(this.lastError)-Math.min(40,this.sped*2)))})
     this.speed=0;this.accel=0;this.notch=0;this.position=this.target.d
@@ -218,6 +216,9 @@ export class Simulation {
         if(auto&&t>1.2)this.recover()
         return
     }
+    // Record the whole leg. Switching assistance off at the platform or
+    // changing the settings later must not rewrite a completed stop.
+    if(!auto&&this.driverAssist)this.assisted=true
     const v=this.speed, line=this.course.line, grade=this.course.grade(this.position)
     const maximum=this.reference/3.6, dist=this.remaining
     const target=this.following&&auto&&dist>v*v/1.24+30?

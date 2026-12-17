@@ -80,7 +80,7 @@
 .grid-n button{flex:1;height:29px;font-size:11px;color:#a8b7c8}
 .grid-n button:first-child{flex:.61;color:#ff8e86;background:#9e3a3d39}
 #assist[aria-pressed=true]{background:#1c5649;color:#7df7c5}
-#leg-score{gap:16px;position:absolute;top:var(--pad);left:50%;transform:translateX(-50%);white-space:nowrap;padding:12px 17px;font-size:13px}
+#leg-score{white-space:nowrap;font-size:13px}
 #leg-score strong{color:var(--amber)}
 #hud-return{position:absolute;right:15px;top:15px;width:37px;height:37px;display:grid;place-items:center;border-radius:10px;background:#0004;opacity:.17}
 #hud-return:hover,#hud-return:focus{opacity:1}
@@ -144,7 +144,7 @@
  #mode-swap{font-size:11px;gap:5px}#mode-swap b{font-size:10px}#mode-swap svg:first-child{display:none}
  #driver,#ride-info{padding-top:8px;margin-top:8px;font-size:11px}
  #heads-up #hint{font-size:11px;white-space:nowrap;padding:6px 9px}
- #leg-score{top:104px;padding:8px 10px;font-size:11px}
+ #leg-score{font-size:11px}
 }
 @media(max-width:665px) and (orientation:portrait){
  .game-buttons{padding:3px;flex-wrap:wrap;justify-content:flex-end}.game-buttons .sound,.game-buttons #watch,.game-buttons [data-act=hide],.game-buttons .game-settings{display:none}
@@ -166,7 +166,7 @@
  #game .speedo{padding:0 4px 6px 0;min-height:0}.dial{width:97px}
  .views button{min-width:37px;height:32px}.views{padding:3px}#hint{display:none}
  .console{width:157px;padding:8px}#driver{padding-top:5px;margin-top:6px}.keys-drive button{height:37px}.keys-drive button .ico{display:none}.key-action{height:29px;min-height:29px}
- .right-tools{gap:6px}.game-top{pointer-events:none}#leg-score{top:76px}
+ .right-tools{gap:6px}.game-top{pointer-events:none}
 }
 
 #heads-up #in-car{display:flex;align-items:center;gap:3px;padding:4px 6px;min-height:39px;border-radius:12px;font-size:12px;font-weight:580;white-space:nowrap;pointer-events:auto}
@@ -236,9 +236,8 @@
 #game:lang(en) .next-stop em{flex-shrink:0;max-width:43%;text-align:right}
 #game:lang(en) .hud-identity{flex-wrap:wrap;row-gap:2px;letter-spacing:0}
 #game:lang(en) .grid-n button:first-child{flex:1}
-#game:lang(en) #heads-up{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;justify-items:center;gap:8px;padding:var(--pad)}
-#game:lang(en) .game-top{position:static;width:100%}
-#game:lang(en) #leg-score{position:static;transform:none;max-width:100%}
+#game #heads-up{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;justify-items:center;gap:8px;padding:var(--pad)}
+#game .game-top{position:static;width:100%}
 #game:lang(en) #leg-score b{white-space:normal;overflow-wrap:anywhere}
 #game:lang(en) .menu-board,#game:lang(en) .route-board{width:min(440px,calc(100% - 32px));overflow-wrap:anywhere}
 #game:lang(en) .pause-title h2{letter-spacing:0}
@@ -261,7 +260,6 @@
   #game:lang(en) .trip-name{white-space:normal}
   #game:lang(en) .trip-dest{grid-column:2/-1}
   #game:lang(en) #state-pill{padding-inline:7px;gap:4px}
-  #game:lang(en) #leg-score{gap:10px}
   #game:lang(en) .views button{padding-inline:2px}
 }
 @media(max-width:375px){

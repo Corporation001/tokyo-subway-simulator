@@ -6,6 +6,8 @@ import {type Simulation,type Phase,notchLabel} from './simulation.ts'
 import {clamp,jst,km} from './lines.ts'
 import {driveKeys,emergency,fullPower,notchPosition} from './mascon.ts'
 import {drivingSide} from './train/nose.ts'
+import {manualStops} from './share.ts'
+import {resultLinks} from './share-ui.ts'
 
 export const views:[CameraType,string,string,Icon][]=[
   ['cab','運転台','Cab','Gauge'],['passenger','客室','Interior','Armchair'],['window','窓際','Window','Eye'],
@@ -214,6 +216,7 @@ export class Hud {
     $('#mode-swap').innerHTML=`${icon(ride?'Armchair':'Gauge',17)}<span>${ride?tr('乗車中','Riding'):tr('手動運転','Driving')}</span><b>${ride?tr('運転する','Drive'):tr('乗車に戻る','Ride')}</b>${icon('ArrowRight',14)}`
     $('#driver').hidden=ride
     $('#ride-info').hidden=!ride
+    if(ride)$('#leg-score').hidden=true
     $('#follow').hidden=!ride||sim.plan.train?.basis!=='live'
     this.prev=''
   }
@@ -238,10 +241,11 @@ export class Hud {
   }
   private showScore(){
     const r=this.sim.results.at(-1)
-    if(!r)return
+    if(!r||r.automatic||this.sim.mode!=='drive')return
     const box=$('#leg-score')
     const label=escape(tr(r.name+'　停車','Stopped at '+stationName(this.sim.current.stop)))
-    box.innerHTML=`<b>${label}</b><span>${r.corrected?tr('位置修正','Adjusted'):(r.error>=0?'+':'')+r.error.toFixed(2)+' m'}</span><strong>${r.score} ${tr('点',r.score===1?'pt':'pts')}</strong>`
+    box.innerHTML=`<b>${label}</b><span>${r.corrected?tr('位置修正','Adjusted'):(r.error>=0?'+':'')+r.error.toFixed(2)+' m'}</span><strong>${r.score} ${tr('点',r.score===1?'pt':'pts')}</strong>
+      ${act('result',tr('一時停止して結果を共有','Pause to share result'),'Share','score-link')}`
     box.hidden=false
   }
   update(rate:number){
@@ -376,20 +380,21 @@ export class Hud {
     const s=this.sim,line=s.course.line
     const layer=$('#pause-layer')
     const dest=stationName(s.final.stop)
-    const summary=`${lineName(line.code)}${tr('　',' · ')}${stationName(s.plan.line.stops[s.plan.start])} → ${dest}`
+    const summary=`${lineName(line.code)} · ${serviceType(s.service)} · ${stationName(s.calls[0].stop)} → ${dest}`
     layer.hidden=false
-    const manual=s.results.filter(r=>!r.automatic)
-    const average=manual.length?Math.round(manual.reduce((n,r)=>n+r.score,0)/manual.length):0
-    layer.innerHTML=`<article class="glass menu-board">
+    const {stops:manual,average,last}=manualStops(s.mode,s.results)
+    layer.innerHTML=`<article class="glass menu-board"><section>
        <div class="pause-title">${badge(line,line.code)}<div><h2>${end?escape(tr(dest+' に到着','Arrived at '+dest)):tr('一時停止','Paused')}</h2><small>${escape(summary)}</small></div></div>
        <div class="resume-stats"><div><b>${(s.distanceTravelled/1000).toFixed(2)}</b> km<span>${tr('走行距離','Distance')}</span></div>
          <div><b>${Math.floor(s.elapsed/60)}:${String(Math.floor(s.elapsed%60)).padStart(2,'0')}</b><span>${tr('経過時間','Elapsed time')}</span></div>
          <div><b>${manual.length?average:s.results.length}</b> ${manual.length?tr('点',average===1?'pt':'pts'):tr('駅','')}<span>${manual.length?tr('平均停車スコア','Avg. stop score'):tr('停車回数','Stops made')}</span></div></div>
+       ${resultLinks(last)}
+       </section><section>
        ${end?`<button class="btn amber" data-act="turn">${icon('ArrowUpDown',18)}${tr('反対方面へ折り返す','Start the return trip')}</button>`:`<button class="btn amber" data-act="resume">${icon('Play',18)}${tr('走行を再開','Resume trip')}</button>`}
        <button class="btn light" data-act="restart">${icon('RotateCcw',17)}${tr('最初からやり直す','Restart trip')}</button>
        <button class="btn light" data-act="exit">${icon('MapIcon',17)}${tr('路線マップに戻る','Back to network map')}</button>
        <div class="menu-tools">${act('help',tr('操作方法','How to play'),'CircleHelp')}${act('settings',tr('設定','Settings'),'Settings')}${act('sound',tr('音声切替','Toggle sound'),prefs.muted?'VolumeOff':'Volume2')}${act('full',tr('全画面','Toggle fullscreen'),'Fullscreen')}</div>
        <div class="identity-notice menu-identity">${identityNotice()}</div>
-    </article>`
+    </section></article>`
   }
 }

@@ -1,0 +1,77 @@
+/* Keep link tools in the existing action row, including the landscape card. */
+.actions:has(.trip-links){gap:7px}
+.actions .btn:is([data-do=drive],[data-do=ride]){padding-inline:4px;gap:5px}
+.trip-links,.share-actions,.share-actions button{display:flex;align-items:center;justify-content:center}
+.trip-links{flex:none;align-self:stretch;border:1px solid var(--stroke);border-radius:10px;background:#ffffff05}
+.trip-links .ib{width:37px;height:100%;color:#d9e5f2}
+.trip-links .ib+.ib{border-left:1px solid var(--stroke);border-top-left-radius:0;border-bottom-left-radius:0}
+.trip-links [data-do=link-options]{width:29px}
+.trip-links .ib:hover{color:var(--amber)}
+@media(max-width:369px),(max-height:524px),(min-width:740px) and (max-width:975px){
+  .actions:has(.trip-links){gap:5px}
+  .trip-links .ib{width:34px}
+  .trip-links [data-do=link-options]{width:28px}
+  .actions:has([data-do=share-link]) .btn .ico{display:none}
+}
+.trip-description{white-space:pre-line;font-weight:580;line-height:1.65;overflow-wrap:anywhere}
+.share-text{display:block;width:100%;margin:14px 0;padding:10px;border:1px solid var(--stroke);border-radius:9px;
+  color:#ccdaeb;background:#0d141e;resize:none;font-family:inherit;font-size:13px;line-height:1.5;
+  user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
+.share-text:focus{outline:2px solid var(--amber)}
+#share-status{color:#85e0bb;font-size:12px;text-align:center}
+#share-status:not(:empty){margin-top:10px}
+.share-actions{gap:8px}
+.share-actions button{gap:6px;flex:1;min-height:40px;min-width:0;padding:6px 4px;background:#24374a;
+  color:#d7eaff;border:1px solid #87bced40;border-radius:10px;font-size:13px;font-weight:600}
+.share-actions button:hover{background:#2b4661}
+.share-actions button:first-child{flex-grow:1.35}
+#game .menu-board .resume-stats{margin:14px 0;padding-block:12px}
+.stop-detail{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 10px;margin-bottom:12px;
+  font-size:13px;line-height:1.35;font-variant-numeric:tabular-nums}
+.stop-detail b{grid-area:1/2/3/3;font-size:17px;color:var(--amber)}
+.stop-detail small{color:#b7c8da;font-size:12px}
+#game #leg-score{max-width:100%;gap:10px;padding:5px 6px 5px 13px}
+#game #leg-score b{min-width:0;text-overflow:ellipsis;overflow:hidden}
+#leg-score .score-link{color:#e1efff;background:#537da24a}
+@media(max-width:390px),(max-height:524px){
+  .share-actions button{font-size:12px;gap:4px}
+  #game .menu-board{padding:13px}
+  #game .menu-board .pause-title{gap:9px}
+  #game .menu-board .pause-title h2{font-size:17px}
+  #game .menu-board .resume-stats{margin:10px 0;padding-block:8px}
+  #game .menu-board .resume-stats b{font-size:15px}
+  #game .menu-board .btn{height:39px;min-height:39px;margin-top:7px}
+  #game .menu-board .menu-tools{margin-top:9px}
+  #game #leg-score{gap:7px;font-size:11px}
+  .stop-detail{font-size:12px;margin-bottom:9px}
+  .stop-detail b{font-size:15px}
+}
+/* Leave the controller and door keys clear even on long station names. */
+@media(orientation:landscape) and (max-height:480px) and (max-width:760px){
+  #game #leg-score{justify-self:start;max-width:calc(100% - 196px)}
+}
+@media(orientation:portrait) and (max-height:540px){
+  /* The station is already shown immediately above this compact result. */
+  #game #leg-score{display:grid;grid-template-columns:auto 36px;gap:2px 7px;justify-self:start;padding:5px 6px 5px 10px}
+  #game #leg-score b{display:none}
+  #game #leg-score .score-link{grid-area:1/2/3/3}
+}
+@media(max-height:524px) and (min-width:460px){
+  #modal[data-kind=share]{width:min(670px,calc(100% - 24px));max-height:94dvh}
+  #modal[data-kind=share] .dialog-head{padding:5px 12px 5px 16px}
+  #modal[data-kind=share] #dialog-content{display:grid;grid-template-columns:1fr 1.15fr;gap:6px 14px;
+    padding:12px 14px;align-items:center}
+  #modal[data-kind=share] .trip-description{margin:0;font-size:13px;line-height:1.4}
+  #modal[data-kind=share] h3{margin:3px 0 0}
+  #modal[data-kind=share] .share-text{grid-area:1/2/3/3;min-width:0;margin:0;font-size:12px}
+  #modal[data-kind=share] .share-actions{grid-area:3/2}
+  #modal[data-kind=share] #share-status{grid-column:1/-1;margin:0}
+  #game #pause-layer .menu-board{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);
+    align-items:center;gap:14px;max-height:94dvh;width:min(680px,calc(100% - 24px));padding:12px}
+  #game .menu-board .btn:first-child{margin-top:0}
+  #game .menu-board .btn{font-size:12px}
+  #game .menu-board .resume-stats{gap:5px}
+}
+@media(prefers-reduced-motion:reduce){
+  .trip-links button,.share-actions button,#leg-score .score-link{transition:none;transform:none}
+}

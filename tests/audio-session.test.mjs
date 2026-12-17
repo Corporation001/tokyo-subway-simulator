@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { getEventListeners } from 'node:events'
 import { startTripAudio, endTripAudio, setTripAudioEnabled } from '../src/audio-session.ts'
 import { RailAudio } from '../src/audio.ts'
 
@@ -29,16 +30,150 @@ function browser(t, initial = 'auto') {
   return {session,doc,log,Context}
 }
 
+// Model the browser's trusted input flag on this isolated EventTarget.
+function input(doc,type,fields = {}) {
+  const event = Object.assign(new Event(type),fields)
+  Object.defineProperty(event,'isTrusted',{value:true})
+  doc.dispatchEvent(event)
+}
+
+test('a direct link waits for a real key or tap without retrying on game frames', t => {
+  const {doc,log,session} = browser(t)
+  const ctx = startTripAudio(undefined,.74,{deferPlayback:true})
+  for (let i=0;i<100;i++) setTripAudioEnabled(ctx,true)
+  doc.dispatchEvent(new Event('click'))
+  input(doc,'keydown',{repeat:true})
+  assert.deepEqual(log,['create'])
+  input(doc,'keydown',{code:'Space'})
+  assert.deepEqual(log,['create','playback','resume'])
+  input(doc,'pointerdown')
+  input(doc,'pointerup')
+  input(doc,'click')
+  assert.equal(log.length,3)
+  endTripAudio(ctx)
+  assert.equal(session.type,'auto')
+  for (const type of ['keydown','pointerdown','pointerup','touchend','click','visibilitychange']) {
+    assert.equal(getEventListeners(doc,type).length,0,type)
+  }
+  assert.equal(getEventListeners(ctx,'statechange').length,0)
+  assert.equal(getEventListeners(session,'statechange').length,0)
+})
+
+test('a pending or denied resume cannot swallow a valid touch release or undo it later', async t => {
+  const {doc,session,Context} = browser(t)
+  const ctx = new Context()
+  const pending = Promise.withResolvers()
+  let calls = 0
+  ctx.resume = () => {
+    calls++
+    if (calls === 1) return pending.promise
+    if (calls === 2) return Promise.reject(Error('requires touchend'))
+    return Context.prototype.resume.call(ctx)
+  }
+  startTripAudio(ctx,.74,{deferPlayback:true})
+  input(doc,'pointerdown',{pointerType:'touch'})
+  input(doc,'pointerup',{pointerType:'touch'})
+  await Promise.resolve()
+  assert.equal(session.type,'auto')
+  input(doc,'touchend')
+  pending.reject(Error('early request failed'))
+  await Promise.resolve()
+  assert.equal(calls,3)
+  assert.equal(ctx.state,'running')
+  assert.equal(session.type,'playback')
+  endTripAudio(ctx)
+})
+
+test('an already running direct trip stays running and interrupted output retries only on active input', t => {
+  const {doc,log,session,Context} = browser(t,'ambient')
+  const ctx = new Context()
+  ctx.change('running')
+  startTripAudio(ctx,.74,{deferPlayback:true})
+  assert.deepEqual(log,['create'])
+  input(doc,'click')
+  assert.deepEqual(log,['create','playback'])
+  for (const state of ['interrupted','suspended']) {
+    ctx.change(state)
+    doc.hidden = true
+    input(doc,'keydown')
+    doc.hidden = false
+    for (let i=0;i<60;i++) setTripAudioEnabled(ctx,true)
+    assert.equal(session.type,'ambient')
+    assert.equal(ctx.state,state)
+    input(doc,'pointerdown',{pointerType:'mouse'})
+    assert.equal(ctx.state,'running')
+    assert.equal(session.type,'playback')
+  }
+  setTripAudioEnabled(ctx,false)
+  ctx.change('interrupted')
+  input(doc,'touchend')
+  assert.equal(ctx.state,'interrupted')
+  endTripAudio(ctx)
+  ctx.change('suspended')
+  input(doc,'keydown')
+  assert.equal(ctx.state,'suspended')
+  assert.equal(session.type,'ambient')
+})
+
+function train(mode = 'ride') {
+  return {
+    course:{ halfTrain:48, lengthOfCar:16, nearest:()=>({d:0,half:55,side:1}),
+      curvature:()=>0, tunnel:()=>true, line:{train:{count:6},accel:3.3,brake:3.5} },
+    position:0, speed:0, mode, phase:'open', elapsed:0, doors:1, accel:0, current:{side:1}, notch:0,
+  }
+}
+
+test('the first gesture keeps fresh manual feedback while suspended ride history is discarded', t => {
+  const {doc,Context} = browser(t)
+  const ctx = new Context()
+  ctx.resume = () => new Promise(()=>{})
+  startTripAudio(ctx,.74,{deferPlayback:true})
+  const audio = new RailAudio(ctx,{})
+  const messages = []
+  audio.post = msg => messages.push(msg)
+  const sim = train()
+  for (let i=0;i<50;i++) {
+    sim.elapsed = i
+    audio.update(sim,'cab',false,.74,1)
+    audio.event('close',sim)
+  }
+  assert.equal(messages.length,0)
+  sim.mode = 'drive'
+  audio.update(sim,'cab',false,.74,1)
+  input(doc,'keydown',{code:'Space'})
+  audio.event('close',sim)
+  ctx.change('running')
+  assert.deepEqual(messages.map(m=>m.type),['frame','event'])
+  assert.equal(messages[0].at,49)
+  assert.equal(messages[1].name,'close')
+
+  const clock = t.mock.method(performance,'now',()=>0)
+  ctx.change('interrupted')
+  input(doc,'pointerdown',{pointerType:'mouse'})
+  sim.notch = 1
+  audio.notch(sim)
+  clock.mock.mockImplementation(()=>500)
+  input(doc,'keydown',{code:'KeyW'})
+  sim.notch = 2
+  audio.notch(sim)
+  ctx.change('running')
+  assert.deepEqual(messages.filter(m=>m.type==='notch').map(m=>m.notch),[2])
+  ctx.change('suspended')
+  audio.horn(true)
+  audio.update(sim,'cab',true,.74,1)
+  ctx.change('running')
+  assert.equal(messages.some(m=>m.type==='horn' && m.held),false)
+  audio.dispose()
+  assert.equal(getEventListeners(ctx,'statechange').length,0)
+  endTripAudio(ctx)
+})
+
 test('playback is requested before construction and is released for the map, mute and exit', t => {
   const {log,session} = browser(t,'ambient')
   const ctx = startTripAudio(undefined,.74)
   assert.deepEqual(log,['playback','create','resume'])
   const audio = new RailAudio(ctx,{})
-  const sim = {
-    course:{ halfTrain:48, lengthOfCar:16, nearest:()=>({d:0,half:55,side:1}),
-      curvature:()=>0, tunnel:()=>true, line:{train:{count:6},accel:3.3,brake:3.5} },
-    position:0, speed:0, mode:'ride', phase:'open', elapsed:0, doors:1, accel:0,
-  }
+  const sim = train()
   audio.update(sim,'cab',false,.3,1)
   audio.update(sim,'cab',true,.3,1)
   audio.update(sim,'cab',true,.3,1)
@@ -142,9 +277,11 @@ test('construction and resume errors restore the original mode, and late failure
   assert.equal(session.type,'auto')
 })
 
-test('bank and worklet load concurrently, transferring the original PCM buffer once per ride', async t => {
-  const {session} = browser(t)
-  const ctx = startTripAudio(undefined,.74)
+test('bank and worklet load concurrently even with resume pending and transfer PCM once per ride', async t => {
+  const {session,Context} = browser(t)
+  const ctx = new Context()
+  ctx.resume = () => new Promise(()=>{})
+  startTripAudio(ctx,.74)
   const bank = Promise.withResolvers()
   const modules = [], transfers = []
   let pcm
@@ -165,7 +302,10 @@ test('bank and worklet load concurrently, transferring the original PCM buffer o
     disconnect() {}
   })
   for (let i=0; i<2; i++) {
-    if (i) startTripAudio(ctx,.74)
+    if (i) {
+      ctx.resume = Context.prototype.resume
+      startTripAudio(ctx,.74)
+    }
     const sound = new RailAudio(ctx,{train:{code:'G',length:16}})
     pcm = Uint8Array.of(0,7,127,255).buffer
     const ready = sound.init()
@@ -175,6 +315,7 @@ test('bank and worklet load concurrently, transferring the original PCM buffer o
     bank.resolve()
     await ready
     assert.equal(sound.ready,true)
+    assert.equal(ctx.state,i ? 'running' : 'suspended')
     assert.equal(pcm.byteLength,0)
     assert.equal(transfers.length,i+1)
     assert.deepEqual([...new Uint8Array(transfers[i])],[0,7,127,255])

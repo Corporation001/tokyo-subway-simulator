@@ -18,6 +18,9 @@ import {nextFrame,type Report} from './preparation.ts'
 import {endTripAudio} from './audio-session.ts'
 import {Simulation} from './simulation.ts'
 import {stationRun} from './services.ts'
+import {freeRun,reflectTrip} from './trip-links.ts'
+import {tripShare} from './share.ts'
+import {sendTrip} from './share-ui.ts'
 import {RailWorld} from './scene/world.ts'
 import type {LightMode} from './scene/materials.ts'
 import {RailAudio} from './audio.ts'
@@ -195,6 +198,7 @@ export class Game {
     this.clearInput()
     const s=this.sim
     s.switchMode();this.hud.mode();this.view(s.mode==='ride'?'passenger':'cab')
+    reflectTrip(this.plan,s.mode)
     this.hud.update(this.rate)
   }
   private action(k:string){
@@ -212,7 +216,11 @@ export class Game {
       case 'line':this.route();return
       case 'route-close':this.resume();return
       case 'restart':this.host.restart(s.mode,this.plan);return
-      case 'turn':this.host.restart(s.mode,stationRun(this.plan.line,s.final.i,this.plan.dir===1?-1:1,this.plan.service?.id));return
+      case 'turn':this.host.restart(s.mode,stationRun(this.plan.line,s.final.i,this.plan.dir===1?-1:1,freeRun(this.plan).service?.id));return
+      case 'copy-trip':case 'share-trip':
+        if(this.stage==='pause'||this.stage==='finish')
+          void sendTrip(tripShare(location.href,s.plan,s.mode,s.results),k==='share-trip')
+        return
       case 'settings':this.host.settings();return
       case 'help':this.host.help();return
       case 'full':this.host.full();return
@@ -220,6 +228,7 @@ export class Game {
     }
     if(this.stage!=='on')return
     switch(k){
+      case 'result':this.pause();break
       case 'hide':this.clearInput();this.hud.toggle();break
       case 'prev-car':case 'next-car':case 'seat':{
         this.stopHorn()
@@ -255,6 +264,7 @@ export class Game {
   key(ev:KeyboardEvent){
     if(this.stage==='off'||this.stage==='loading')return
     const code=ev.code
+    if((ev.target as HTMLElement).closest('.share-actions,#leg-score')&&(code==='Space'||code==='Enter'))return
     if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab'].includes(code)&&code!=='Tab')ev.preventDefault()
     if(code==='Escape'||code==='KeyP'){
       if(!ev.repeat)this.togglePause()
@@ -312,6 +322,7 @@ export class Game {
   }
   fromMap(){
     if(!this.onMap)return
+    reflectTrip(this.plan,this.sim.mode)
     this.world.resize()
     this.world.render()
     this.resume()

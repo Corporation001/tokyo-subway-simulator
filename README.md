@@ -8,6 +8,16 @@ Drive or ride Tokyo's 13 subway lines and the Hōnanchō branch in a browser. Pi
 
 This is an unofficial personal project built with Codex, TypeScript, Three.js and Web Audio. Track paths follow geographic data for each direction. Station interiors, rolling stock, signals, sound and gradients are approximations. For actual travel, consult the operators.
 
+## Share a trip or a stop score in v1.2.2
+
+Choose a station, direction and service. Tap the link icon next to **Drive** to copy the map selection. Use the down arrow to choose whether the link opens the map, a ride or a drive. On supported devices, the share button opens the system share sheet. A link for a moving train starts a free run from its last scheduled stop.
+
+[Drive a Fukagawa Line Rapid from Toyocho](https://tokyo-subway-sim-13r.virtualreality602693.chatgpt.site/?line=FK&from=13&dir=1&service=rapid&lang=en&mode=drive) · [Open the same trip on the map](https://tokyo-subway-sim-13r.virtualreality602693.chatgpt.site/?line=FK&from=13&dir=1&service=rapid&lang=en)
+
+The link uses the displayed line symbol in `line` and the zero-based station visit on that line in `from`. The direction `dir` is `1` or `-1`. An unavailable `service` falls back to local. Use `mode=ride` or `mode=drive` for a direct start, or omit `mode` to open the map. If the train is silent when you open a link, tap the screen or press a control key to enable audio.
+
+When driving, use the share button on the arrival notice, pause with **P**, or open the results at the terminus. The result includes your latest manual stop error, points and whether brake assist was enabled during that leg. Repositioning records the original error and scores zero. Only manual stops count toward the average. Ride mode shares the route alone. Challenge links start at the same departure and carry no score or driving preferences.
+
 ## Loading and sound in v1.2.1
 
 After you choose **Ride** or **Drive**, the progress bar tracks completed work through the first 3D frame. With Reduce Motion on, it updates without animation. If you change the outdoor lighting, the current sky stays visible until the new one is ready.

@@ -3,6 +3,7 @@ import '@fontsource-variable/noto-sans-jp'
 import '@fontsource/barlow-condensed/600.css'
 import './style.css'
 import './language.css'
+import './share.css'
 import {lines,loadNetwork,mainCode,home,jst,optionsAt,terminal,routeName,destName,destIndex,progressAt,type Feed,type Journey,type Vehicle,type Dir,type Line} from './lines.ts'
 import {RailMap,type Pick} from './map.ts'
 import {icon,$,all,action,badge,jstatus,prefs,savePrefs,toast,escape,basis,rowText,volumeIcon,clockText,operatorLabel,type Preferences} from './ui.ts'
@@ -15,6 +16,9 @@ import type {Mode} from './simulation.ts'
 import type {Game} from './game.ts'
 import {loadTracks,nextFrame,preparation} from './preparation.ts'
 import {startTripAudio,endTripAudio} from './audio-session.ts'
+import {readTrip,reflectTrip} from './trip-links.ts'
+import {tripShare} from './share.ts'
+import {linkOptions,mapLinks,sendTrip} from './share-ui.ts'
 
 const app=$('#app')
 async function requestFeed(request?:Promise<Response|null>):Promise<Feed|undefined>{
@@ -34,7 +38,8 @@ async function init(){
   const net=await network
   app.innerHTML=shell
   renderChrome()
-  let journey=home(net.G)
+  const initial=readTrip(net,location.search)
+  let journey=initial.plan
   let active:Game|undefined
   let pending:{controller:AbortController;audio?:AudioContext}|undefined
   let feed:Feed|undefined
@@ -193,6 +198,7 @@ async function init(){
         <div class="actions">
           <button class="btn light" data-do="ride">${icon('Armchair',19)}${tr('乗車する','Ride')}</button>
           <button class="btn amber" data-do="drive">${icon('Gauge',20,2.1)}${tr('運転する','Drive')}</button>
+          ${mapLinks()}
         </div>
       </div>`
     $('#selected-marker button').innerHTML=`<span class="mark-label">${train?icon('TrainFront',16):'<span>'+displayCode(origin.code)+'</span>'}<b>${train?escape(train.number):stationName(origin)}</b></span>`
@@ -217,6 +223,7 @@ async function init(){
       $('#geography').classList.remove('reduced')
     }
     renderCard();map.setJourney(plan,fly)
+    if(!$('#hub').hidden)reflectTrip(plan)
   }
   function chooseStation(line:Line,start:number,fly:'none'|'center'|'reveal'='reveal'){
     const dir=start===line.stops.length-1?-1:start===0?1:journey.line===line?journey.dir:1
@@ -313,10 +320,12 @@ async function init(){
     $('#game').hidden=true;$('#hub').hidden=false
     map.player=undefined;$('#continue').hidden=true
     map.setVisible(true);close();tools()
+    reflectTrip(journey)
   }
   function chart(line:Line,d:number,dir:Dir){
     $('#game').hidden=true;$('#hub').hidden=false;$('#continue').hidden=false
     map.player={line,d,dir};map.setVisible(true)
+    reflectTrip(journey)
     tools()
   }
   function continueGame(){
@@ -326,9 +335,10 @@ async function init(){
     map.setVisible(false);$('#game').hidden=false;$('#hub').hidden=true
     active.fromMap()
   }
-  async function play(mode:Mode,plan=journey){
+  async function play(mode:Mode,plan=journey,direct=false){
     if(!$('#loading').hidden)return
     close()
+    if(plan!==journey)select(plan,'none',false)
     if(plan===journey&&plan.train&&feed){
       plan={...plan,train:{...plan.train,progress:progressAt(plan.train,(Date.now()-feed.now)/1000)}}
     }
@@ -350,7 +360,8 @@ async function init(){
     map.setVisible(false);$('#hub').hidden=true
     const previous=active?.audioContext
     active?.dispose(true);active=undefined
-    const audio=startTripAudio(previous,prefs.muted?0:prefs.volume)
+    const audio=startTripAudio(previous,prefs.muted?0:prefs.volume,{deferPlayback:direct})
+    reflectTrip(plan,mode)
     const controller=new AbortController()
     pending={controller,audio}
     try{
@@ -428,6 +439,8 @@ async function init(){
       case 'sound':sound();break
       case 'full':full();break
       case 'ride':case 'drive':void play(k);break
+      case 'copy-link':case 'share-link':void sendTrip(tripShare(location.href,journey,'map'),k==='share-link',true);break
+      case 'link-options':linkOptions(journey);break
       case 'cancel-load':back();break
     }
   }
@@ -488,6 +501,11 @@ async function init(){
   })
   clock();setInterval(clock,500)
   renderCard();tools();void poll(initialFeed)
+  if(initial.preset){
+    map.fit(journey.line,true,false)
+    if(initial.mode==='map')reflectTrip(journey)
+    else void play(initial.mode,journey,true)
+  }
 }
 init().catch(()=>{
   app.innerHTML=`<div id="boot" role="alert"><p>${tr('地図を読み込めませんでした。接続を確認してください。','Unable to load the map. Check your connection.')}</p>

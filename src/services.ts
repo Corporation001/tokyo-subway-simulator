@@ -39,5 +39,15 @@ export function stationRun(line:Line,start:number,dir:Dir,id='local'):Journey{
   return {line,start,dir,service}
 }
 
+// A moving express can be reported at a platform it skips. Both the
+// simulation and a free run from that train start at its last actual call.
+export function lastCall({line,start,dir,train}:Journey){
+  const calls=train?.stopIndices
+  if(calls?.length){
+    for(let i=start;line.stops[i];i-=dir)if(calls.includes(i))return i
+  }
+  return start
+}
+
 export const serviceName=(plan:Journey)=>plan.train?.type||plan.service?.type||'各駅停車'
 export const serviceStops=(plan:Journey)=>plan.train?.stopIndices??plan.service?.stopIndices

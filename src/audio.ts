@@ -3,8 +3,9 @@ import type { Simulation, EventName } from './simulation.ts'
 import { releaseTripAudio, setTripAudioEnabled } from './audio-session.ts'
 
 type Listener = 'cab' | 'passenger' | 'window' | 'exterior' | 'front'
-type Command = ReturnType<typeof acousticFrame> | { type:'event'; name:EventName; at:number; side:number; doors:number }
-  | { type:'notch'; notch:number } | { type:'horn'; held:boolean } | { type:'dispose' }
+type Cue = { type:'event'; name:EventName; at:number; side:number; doors:number }
+  | { type:'notch'; notch:number } | { type:'horn'; held:boolean }
+type Command = ReturnType<typeof acousticFrame> | Cue | { type:'dispose' }
 type Fallback = {
   receive:(command:Command)=>void
   render:(left:Float32Array, right:Float32Array, offset:number, size:number)=>void
@@ -67,11 +68,13 @@ export class RailAudio {
   private readonly abort = new AbortController()
   private pending?:Promise<void>
   private latest?:ReturnType<typeof acousticFrame>
-  private cues:Command[]=[]
+  private framePending = false
+  private cues:{ msg:Cue; expires:number }[]=[]
 
   constructor(context:AudioContext | undefined, line:Line) {
     this.ctx = context
     this.line = line
+    context?.addEventListener?.('statechange',()=>this.flush(),{signal:this.abort.signal})
   }
   get ready() { return !!this.connected }
   init():Promise<void> {
@@ -125,32 +128,60 @@ export class RailAudio {
       this.connected = node
       this.post = msg => engine.receive(msg)
     }
-    if (this.latest) this.post!(this.latest)
-    for (const cue of this.cues) this.post!(cue)
-    this.cues.length = 0
+    this.flush()
     this.connected.connect(ctx.destination)
+  }
+  private flush() {
+    if (!this.post || this.ctx?.state !== 'running') return
+    // A suspended worklet needs the current train, not the whole trip history.
+    if (this.framePending && this.latest) {
+      this.post(this.latest)
+      this.framePending = false
+    }
+    if (!this.cues.length) return
+    const now = performance.now()
+    for (const cue of this.cues) if (cue.expires >= now) this.post(cue.msg)
+    this.cues.length = 0
+  }
+  private cue(msg:Cue) {
+    if (!this.ctx || this.abort.signal.aborted) return
+    if (this.ctx.state === 'running') {
+      if (this.post) {
+        this.flush()
+        this.post(msg)
+      } else if (msg.type === 'event' && this.cues.length < 12) this.cues.push({msg,expires:Infinity})
+      return
+    }
+    // Stop an existing horn even during an interruption. A fresh tap can
+    // contain both edges before the browser finishes the first resume().
+    if (msg.type === 'horn' && !msg.held) {
+      this.post?.(msg)
+      if (!this.cues.some(c => c.msg.type === 'horn' && c.msg.held)) return
+    }
+    if (!this.post || !this.latest?.manual || this.latest.paused || !this.latest.volume) return
+    if (this.cues.length === 12) this.cues.shift()
+    this.cues.push({msg,expires:performance.now()+150})
   }
   update(sim:Simulation, camera:Listener, paused:boolean, volume:number, rate:number, car = 0, passing = Infinity) {
     if (!this.ctx || this.abort.signal.aborted) return
+    const changed = this.latest && (camera !== this.latest.camera || this.latest.manual !== (sim.mode === 'drive'))
+    if (paused || !volume || changed) this.cues.length = 0
     this.latest = acousticFrame(sim, camera, paused, volume, rate, car, passing)
-    this.post?.(this.latest)
+    this.framePending = true
+    this.flush()
     setTripAudioEnabled(this.ctx,!paused && volume > 0)
   }
   event(name:EventName, sim:Simulation) {
-    if (!this.ctx || this.abort.signal.aborted) return
-    const msg:Command = { type:'event', name, at:sim.elapsed, side:sim.current.side, doors:sim.doors }
-    if (this.post) this.post(msg)
-    else if (this.cues.length < 12) this.cues.push(msg)
+    if (!this.ctx) return
+    this.cue({ type:'event', name, at:sim.elapsed, side:sim.current.side, doors:sim.doors })
   }
   notch(sim:Simulation) {
-    // Immediate feedback for accepted input. Never replay it after loading or resume.
-    if (sim.mode !== 'drive' || this.ctx?.state !== 'running' || !this.latest?.volume || this.latest.paused) return
-    this.post?.({ type:'notch', notch:sim.notch })
+    if (sim.mode !== 'drive' || !this.latest?.volume || this.latest.paused) return
+    this.cue({ type:'notch', notch:sim.notch })
   }
   horn(held:boolean) {
-    // Always forward releases, even when the context is temporarily suspended.
-    if (held && (this.ctx?.state !== 'running' || !this.latest?.manual || !this.latest.volume || this.latest.paused)) return
-    this.post?.({ type:'horn', held })
+    if (held && (!this.latest?.manual || !this.latest.volume || this.latest.paused)) return
+    this.cue({ type:'horn', held })
   }
   dispose() {
     if (this.abort.signal.aborted) return
