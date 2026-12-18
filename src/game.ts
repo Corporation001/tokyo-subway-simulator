@@ -1,11 +1,13 @@
 import type {Network,Journey,Vehicle} from './lines.ts'
 import type {Mode} from './simulation.ts'
+import type {RecordBook} from './records.ts'
 export interface Host {
   back:()=>void
   chart:(line:Journey['line'],d:number,dir:Journey['dir'])=>void
   restart:(mode:Mode,plan:Journey)=>void
   help:()=>void
   settings:()=>void
+  records:RecordBook
   report:Report
   full:()=>void
   sound:()=>void
@@ -69,9 +71,18 @@ export class Game {
     const initAudio=this.audio.init().then(()=>report('audio'))
     this.sim=new Simulation(new Course(this.plan.line,this.plan.dir,tracks),this.plan,this.mode)
     this.sim.driverAssist=prefs.assist
+    // Joining a moving train cannot earn coverage for track behind us.
+    const firstFull=this.sim.course.stations.find(st=>st.d>=this.sim.position)?.i
+    let counted=0
     this.sim.events=name=>{
       this.audio.event(name,this.sim)
-      if(name==='arrival')this.hud.arrival()
+      if(name==='arrival'){
+        const s=this.sim,result=s.results.at(-1)!
+        const update=this.host.records.arrive(this.plan,result,s.distanceTravelled-counted,
+          s.results.length===1?firstFull:result.from)
+        counted=s.distanceTravelled
+        this.hud.arrival(update)
+      }
     }
     this.hud=new Hud(this.game,this.sim,Date.now())
     this.world=new RailWorld($<HTMLCanvasElement>('#view'),this.sim,this.net,this.mode==='ride'?'passenger':'cab',this.host.vehicles())
@@ -207,12 +218,7 @@ export class Game {
     switch(k){
       case 'pause':case 'resume':this.togglePause();return
       case 'exit':this.host.back();return
-      case 'chart':
-        if(this.stage==='on'){
-          this.stage='chart';this.clearInput();this.playAudio()
-          this.host.chart(s.course.line,s.course.chainage(s.position),s.course.dir)
-        }
-        return
+      case 'chart':this.toMap();return
       case 'line':this.route();return
       case 'route-close':this.resume();return
       case 'restart':this.host.restart(s.mode,this.plan);return
@@ -264,7 +270,9 @@ export class Game {
   key(ev:KeyboardEvent){
     if(this.stage==='off'||this.stage==='loading')return
     const code=ev.code
-    if((ev.target as HTMLElement).closest('.share-actions,#leg-score')&&(code==='Space'||code==='Enter'))return
+    const target=ev.target as HTMLElement
+    if((code==='Space'||code==='Enter')&&target.closest('.share-actions,#leg-score,#pause-layer [data-do=records]')&&
+       !target.closest('[hidden]'))return
     if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab'].includes(code)&&code!=='Tab')ev.preventDefault()
     if(code==='Escape'||code==='KeyP'){
       if(!ev.repeat)this.togglePause()
@@ -311,6 +319,16 @@ export class Game {
     if(this.stage==='on')this.pause()
   }
   get onMap(){return this.stage==='chart'}
+  toMap(){
+    if(this.stage!=='on'&&this.stage!=='pause'&&this.stage!=='finish')return
+    const s=this.sim
+    this.stage='chart';this.clearInput();this.playAudio()
+    this.host.chart(s.course.line,s.course.chainage(s.position),s.course.dir)
+  }
+  clearRecordNotice(){
+    this.hud.clearRecordNotice()
+    if(this.stage==='pause'||this.stage==='finish')this.hud.pause(this.stage==='finish')
+  }
   refreshLanguage(){
     if(!this.hud||!this.world||this.stage==='off')return
     this.hud.refreshLanguage()
@@ -325,7 +343,8 @@ export class Game {
     reflectTrip(this.plan,this.sim.mode)
     this.world.resize()
     this.world.render()
-    this.resume()
+    if(this.sim.phase==='end')this.pause(true)
+    else this.resume()
   }
   private togglePause(){
     if(this.stage==='on')this.pause()
@@ -335,6 +354,8 @@ export class Game {
     this.stage='route';this.clearInput();this.hud.route();this.playAudio()
   }
   private resume(){
+    const focused=document.activeElement
+    if(focused instanceof HTMLElement&&focused.closest('#pause-layer,#route-layer'))focused.blur()
     $('#route-layer').hidden=true;$('#pause-layer').hidden=true
     this.stage='on';this.last=performance.now()
     this.playAudio()

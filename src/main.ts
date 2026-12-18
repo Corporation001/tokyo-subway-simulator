@@ -4,6 +4,7 @@ import '@fontsource/barlow-condensed/600.css'
 import './style.css'
 import './language.css'
 import './share.css'
+import './records.css'
 import {lines,loadNetwork,mainCode,home,jst,optionsAt,terminal,routeName,destName,destIndex,progressAt,type Feed,type Journey,type Vehicle,type Dir,type Line} from './lines.ts'
 import {RailMap,type Pick} from './map.ts'
 import {icon,$,all,action,badge,jstatus,prefs,savePrefs,toast,escape,basis,rowText,volumeIcon,clockText,operatorLabel,type Preferences} from './ui.ts'
@@ -19,6 +20,8 @@ import {startTripAudio,endTripAudio} from './audio-session.ts'
 import {readTrip,reflectTrip} from './trip-links.ts'
 import {tripShare} from './share.ts'
 import {linkOptions,mapLinks,sendTrip} from './share-ui.ts'
+import {RecordBook} from './records.ts'
+import {openRecords} from './record-panel.ts'
 
 const app=$('#app')
 async function requestFeed(request?:Promise<Response|null>):Promise<Feed|undefined>{
@@ -39,6 +42,7 @@ async function init(){
   app.innerHTML=shell
   renderChrome()
   const initial=readTrip(net,location.search)
+  const records=new RecordBook(net)
   let journey=initial.plan
   let active:Game|undefined
   let pending:{controller:AbortController;audio?:AudioContext}|undefined
@@ -331,6 +335,10 @@ async function init(){
   function continueGame(){
     if(!active?.onMap||!map.player)return
     close()
+    // A closed dialog restores focus to its opener. Do not let a rapid
+    // Space after G activate a map button while the cab is visible.
+    const opener=document.activeElement
+    if(opener instanceof HTMLElement&&$('#hub').contains(opener))opener.blur()
     $('#continue').hidden=true;map.player=undefined
     map.setVisible(false);$('#game').hidden=false;$('#hub').hidden=true
     active.fromMap()
@@ -375,7 +383,7 @@ async function init(){
       if(token!==request)return
       const game=new Game(net,plan,mode,audio,{
         back,chart,restart:(m,p)=>void play(m,p),
-        settings:openSettings,help,
+        settings:openSettings,help,records,
         report,
         full,sound,vehicles:()=>({vehicles,now:feed?.now??0})
       })
@@ -415,7 +423,11 @@ async function init(){
       case 'collapse':$('#card').hidden=true;$('#expand').hidden=false;$('#geography').classList.add('reduced');map.invalidate();break
       case 'expand':$('#card').hidden=false;$('#expand').hidden=true;$('#geography').classList.remove('reduced');map.invalidate();break
       case 'search':search(net,journey);break
-      case 'lines':modal(tr('路線を選択','Choose a line'),lineList(net,branchesSorted(),line.code),'lines');break
+      case 'lines':modal(tr('路線を選択','Choose a line'),lineList(net,branchesSorted(),line.code,false,records.read()),'lines');break
+      case 'records':openRecords(net,records,plan=>{
+        active?.toMap()
+        select(plan,'fit')
+      },()=>active?.clearRecordNotice());break
       case 'stations':stationDialog(net,journey);break
       case 'directions':directions(journey);break
       case 'pattern':stoppingPattern(net,journey,plan=>select(plan,plan.service||plan.line!==line||plan.start!==start?'fit':'none'));break

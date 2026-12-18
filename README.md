@@ -8,6 +8,16 @@ Drive or ride Tokyo's 13 subway lines and the Hōnanchō branch in a browser. Pi
 
 This is an unofficial personal project built with Codex, TypeScript, Three.js and Web Audio. Track paths follow geographic data for each direction. Station interiors, rolling stock, signals, sound and gradients are approximations. For actual travel, consult the operators.
 
+## My trips and personal bests in v1.2.3
+
+Use the trophy on the map, **View my trips** in the line list, or **My trips** on the pause and terminus screens. Select a line name to see its sections, directions and stop results. **Select** opens a line on the map. Tap a recent trip or personal best to set up another run.
+
+- Each arrival adds the distance actually travelled since the previous stop. Leaving before arrival discards that unfinished leg.
+- The 14 lines and branches have 279 sections between adjacent stations. Cover a section in either direction, including on a train that skips the station. When boarding a moving train, only complete sections count. Repeating a section adds distance without counting it twice.
+- Top score and smallest absolute stop error are tracked separately for assisted and unassisted driving. Legs with automatic driving count as rides. Repositioning keeps the stop in your history but excludes it from personal bests.
+
+Your last 50 arrivals, totals, coverage and bests stay in this browser's storage for this site. They are never sent to a server or synced across devices. If storage is blocked or full, new records last only in this tab. Use the trash icon and confirm to clear trip records while keeping your language, controls, graphics and audio settings.
+
 ## Share a trip or a stop score in v1.2.2
 
 Choose a station, direction and service. Tap the link icon next to **Drive** to copy the map selection. Use the down arrow to choose whether the link opens the map, a ride or a drive. On supported devices, the share button opens the system share sheet. A link for a moving train starts a free run from its last scheduled stop.

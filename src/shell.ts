@@ -55,6 +55,7 @@ export function renderChrome(onMap=false){
       <button id="continue" data-do="continue" aria-label="${tr('走行に戻る','Return to train')}" ${onMap?'':'hidden'}>${icon('Play',15)}<b>${tr('走行に戻る','Resume')}</b><strong>${tr('戻る','Back')}</strong></button>
       <button data-do="map-home" class="current">${icon('MapIcon',17)}<span>${tr('路線マップ','Network map')}</span></button>
       <button data-do="status" aria-label="${tr('運行状況','Service status')}">${icon('Activity',19)}<span>${tr('運行状況','Service status')}</span><i id="service-alert" hidden></i></button>
+      <button data-do="records" aria-label="${tr('走行記録','My trips')}" title="${tr('走行記録','My trips')}">${icon('Trophy',18)}<span>${tr('走行記録','My trips')}</span></button>
     </nav>
     <div class="tools">
       <button id="online" data-do="status"><i></i><span>${tr('接続中','Connecting')}</span></button>

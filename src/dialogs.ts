@@ -3,6 +3,7 @@ import {departures,stationRun,serviceName} from './services.ts'
 import {icon,$,action,badge,escape,dataBadge,rowText,jstatus,prefs,operatorLabel,type Preferences} from './ui.ts'
 import {displayLine,displayCode} from './identity.ts'
 import {driveKeys} from './mascon.ts'
+import {coverage,type Records} from './records.ts'
 import {tr,isEnglish,stationName,place,lineName,operatorName,modelName,serviceType,statusMessage} from './i18n.ts'
 
 const d=$<HTMLDialogElement>
@@ -15,16 +16,23 @@ export function modal(title:string,body:string,kind='',focus=true){
   if(!el.open)el.showModal()
   if(focus) $('button',el)?.focus({preventScroll:true})
 }
-export function lineList(net:Network,codes=branches,sel='',extra=false){
+export function lineList(net:Network,codes=branches,sel='',extra=false,records?:Records){
   const block=(display:string[])=>display.map(code=>{
     const l=net[code],label=displayLine(code)
     const subtitle=extra?tr(label.en,label.name):stationName(l.stops[0])+' − '+stationName(l.stops.at(-1)!)
+    const progress=records&&coverage(records.lines[code])
+    const status=progress?(progress.covered?
+      tr(`踏破 ${progress.covered}/${progress.total} ・ 乗車 ${progress.ride} ・ 運転 ${progress.drive}`,
+        `Covered ${progress.covered}/${progress.total} · Ridden ${progress.ride} · Driven ${progress.drive}`):
+      records?.lines[code].metres?tr('途中から走行','Partial trip'):tr('未走行','Not yet travelled')):''
     return `<button class="list-row" data-line="${code}">${badge(l,l.code)}
-    <span class="value"><strong>${routeName(l)}</strong><small>${subtitle}</small></span>
+    <span class="value"><strong>${routeName(l)}</strong><small>${subtitle}</small>
+    ${progress?`<small class="line-progress ${progress.covered?'visited':''}">${status}</small>`:''}</span>
     <span class="sub">${modelName(l)}</span>${code===sel?icon('Check',18):icon('ChevronRight',15)}</button>`
   }).join('')
   const head=codes.filter(c=>!isToei(c)),tail=codes.filter(c=>isToei(c))
-  return (head.length?operatorHeading('G')+block(head.sort((a,b)=>branches.indexOf(mainCode(a))-branches.indexOf(mainCode(b)))):'')+
+  const link=records?`<button class="link-row records-link" data-do="records">${icon('Trophy',16)}${tr('走行記録を見る','View my trips')}${icon('ChevronRight',15)}</button>`:''
+  return link+(head.length?operatorHeading('G')+block(head.sort((a,b)=>branches.indexOf(mainCode(a))-branches.indexOf(mainCode(b)))):'')+
     (tail.length?operatorHeading('A')+block(tail):'')
 }
 function operatorHeading(code:string){
