@@ -1,0 +1,36 @@
+{
+  "id": "/",
+  "name": "Tokyo Subway Simulator | Unofficial fan project",
+  "short_name": "Subway Fan Sim",
+  "description": "Ride or drive 13 Tokyo subway lines and the Honancho branch in your browser. This unofficial fan project uses real stations and fictional operator and line names.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0c1017",
+  "theme_color": "#0c1017",
+  "categories": [
+    "games",
+    "simulation"
+  ],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

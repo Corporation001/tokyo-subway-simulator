@@ -138,7 +138,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:23px
 .tri{display:inline-block;width:14px;height:13px;background:#d8e1ec;clip-path:polygon(0 0,100% 50%,0 100%,19% 50%);position:relative}
 .tri:not(.live):before{content:"";position:absolute;background:#121a24;inset:3px;clip-path:inherit}
 #loading{position:absolute;z-index:100;inset:0;display:grid;place-items:center;overflow:auto;background:radial-gradient(ellipse at 50% 40%,#142232,#09111b 74%)}
-.loader{width:min(312px,calc(100vw - 48px));text-align:center;display:flex;align-items:center;flex-direction:column;gap:12px;padding:8px 0}
+.loader{width:min(312px,calc(var(--safe-width) - 48px));text-align:center;display:flex;align-items:center;flex-direction:column;gap:12px;padding:8px 0}
 .loader img{width:46px;height:46px}
 .loader strong{font-size:20px;line-height:1.4;font-weight:700;letter-spacing:.015em;margin-top:8px}
 .load-caption{width:100%;min-height:24px;display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:12px;font-size:13px;text-align:left;color:#ccd7e6}
@@ -155,30 +155,30 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:23px
 @media(max-width:1160px){#topbar{gap:28px}.tools{gap:14px}.toolset{padding-left:9px;gap:0}nav{gap:20px}.line-buttons{gap:5px}.brand b{font-size:15px}#railbar{bottom:33px}.line-menu span{display:none}.tokyo-time>span{display:none}}
 @media(max-width:975px){:root{--top:62px;--panel-w:305px;--side:15px}nav button{font-size:12px}#topbar{gap:20px}nav{gap:14px}.tools{gap:10px}.toolset .full,.toolset:before,.brand span{display:none}.brand b{width:78px;font-size:14px}.brand{gap:8px}.toolset{padding-left:0}.toolset .ib{width:32px}#online span{font-size:10px}.card-heading{height:72px}.art-label{gap:7px}.art-label strong{font-size:18px}.switch-model{right:10px}.journey{column-gap:6px}.choose{gap:7px;height:45px}#choose-line{gap:8px}#choose-line strong{font-size:19px}#choose-line small{font-size:11px}#choose-line .badge{--size:39px}.card-heading{gap:5px}#railbar{gap:8px;padding:7px 10px;height:56px;bottom:37px}.line-buttons button{width:33px;height:33px}.line-buttons button .badge{--size:28px}#map-key{bottom:12px;font-size:10px}#map-footer{font-size:9px;bottom:10px}#map-zoom{bottom:82px}}
 @media (max-height:790px) and (min-width:740px){:root{--top:62px;--pad:18px;--panel-w:325px;--side:17px}.card-heading{height:72px}.art{height:clamp(113px,22.8vh,176px)}#panel-anchor{gap:10px}#search{height:43px}.choose{height:43px}.actions .btn{height:43px}.journey{margin-bottom:8px}.choices{padding-top:6px}#railbar{height:57px;bottom:29px}.line-buttons{gap:5px}.line-buttons button .badge{--size:29px}.line-buttons button{height:34px;width:34px}#map-zoom{bottom:65px}#map-key{bottom:9px}#map-footer{bottom:6px}}
-@media (max-height:662px) and (min-width:740px){:root{--top:53px;--pad:12px;--panel-w:295px;--side:13px}#panel-anchor{gap:7px}#search{height:34px}.card-heading{height:58px}.choose{height:37px}#choose-line strong{font-size:18px}#choose-line .badge{--size:36px}.art{height:clamp(90px,20vh,145px)}.choices{padding-top:3px}.journey-source{height:28px}.art-label strong{font-size:17px}.btn{min-height:35px;font-size:13px}.actions .btn{height:37px}.art-label span{font-size:11px}.switch-model{right:8px;font-size:10px}.actions,.journey{gap:6px;row-gap:0}.line-buttons button{height:30px;width:30px}.line-buttons button .badge{--size:26px}#railbar{height:48px;bottom:27px}.journey{margin-bottom:6px}#map-key{font-size:10px}#card{max-height:calc(100dvh - 193px);overflow:auto}}
+@media (max-height:662px) and (min-width:740px){:root{--top:53px;--pad:12px;--panel-w:295px;--side:13px}#panel-anchor{gap:7px}#search{height:34px}.card-heading{height:58px}.choose{height:37px}#choose-line strong{font-size:18px}#choose-line .badge{--size:36px}.art{height:clamp(90px,20vh,145px)}.choices{padding-top:3px}.journey-source{height:28px}.art-label strong{font-size:17px}.btn{min-height:35px;font-size:13px}.actions .btn{height:37px}.art-label span{font-size:11px}.switch-model{right:8px;font-size:10px}.actions,.journey{gap:6px;row-gap:0}.line-buttons button{height:30px;width:30px}.line-buttons button .badge{--size:26px}#railbar{height:48px;bottom:27px}.journey{margin-bottom:6px}#map-key{font-size:10px}#card{max-height:calc(var(--safe-height) - 193px);overflow:auto}}
 @media (max-width:739px){
   :root{--pad:12px;--top:56px;--panel-w:100%;--side:14px}
   #topbar{gap:8px;padding:0 13px}.brand{gap:8px}.brand img{width:31px;height:31px}.brand b{font-size:12px;letter-spacing:.02em;width:69px}.tools{gap:6px}.toolset .ib{width:32px}.toolset .full,.toolset button[data-do=help],nav button.current,nav span,nav button.current:after,.tokyo-time>span{display:none}.tokyo-time{font-size:14px}.tokyo-time small{display:none}
   nav{gap:4px;margin-left:auto}.tools{margin:0}nav button{padding:0 5px}#online{gap:5px}#online span{font-size:9px}#online i{width:5px;height:5px}
   #panel-anchor{inset:0;pointer-events:none;width:100%;display:block}
-  #search{position:absolute;top:var(--pad);left:var(--pad);width:calc(100vw - 166px);height:40px;gap:7px;font-size:12px;padding:0 11px}
+  #search{position:absolute;top:var(--pad);left:var(--pad);width:calc(100% - 166px);height:40px;gap:7px;font-size:12px;padding:0 11px}
   #search kbd{display:none}
   #map-flags{gap:6px}#map-flags>.glass{height:40px;min-width:40px}#positions{padding:0 9px;gap:6px!important;font-size:11px}#positions>.ico:last-child,#live-count{display:none}
-  #railbar{height:48px;bottom:calc(259px + env(safe-area-inset-bottom));width:calc(100% - 24px);padding:0 8px;gap:8px;overflow:hidden;transition:bottom .25s}
-  #geography:has(.journey-source) #railbar{bottom:calc(292px + env(safe-area-inset-bottom))}
-  #geography:has(.boundary) #railbar{bottom:calc(311px + env(safe-area-inset-bottom))}
+  #railbar{height:48px;bottom:259px;width:calc(100% - 24px);padding:0 8px;gap:8px;overflow:hidden;transition:bottom .25s}
+  #geography:has(.journey-source) #railbar{bottom:292px}
+  #geography:has(.boundary) #railbar{bottom:311px}
   .line-buttons{overflow:auto;gap:6px;scrollbar-width:none;padding:4px 2px;flex:1}.line-buttons button .badge{--size:27px}.line-buttons button{height:31px;width:31px}.line-menu{border-right:1px solid var(--stroke);padding:3px 8px 3px 1px}
-  #card{position:absolute;left:12px;right:12px;bottom:calc(25px + env(safe-area-inset-bottom));min-height:225px;display:grid;grid-template-columns:1fr 111px;align-content:start}
+  #card{position:absolute;left:12px;right:12px;bottom:25px;min-height:225px;display:grid;grid-template-columns:1fr 111px;align-content:start}
   .card-heading{height:69px;display:flex;gap:6px;position:relative;padding:0 9px 0 var(--side)}
   #choose-line{gap:9px}#choose-line strong{font-size:18px}#choose-line small{font-size:10px}.status{font-size:10px}
   .art{height:69px}.art-label{left:8px;bottom:3px;gap:4px}.art-label span{font-size:8px;padding-left:4px}.art-label strong{font-size:12px;line-height:19px}.switch-model{display:none}
   .hide-card{position:absolute;right:-108px;top:4px;background:#11151cbf;color:white;font-size:15px;height:26px;z-index:4}
   .choices{grid-column:1/3;border-top:1px solid var(--stroke);padding:2px var(--side) 12px}
   .journey{margin-bottom:7px;column-gap:12px}.choose{height:42px}.choose strong{font-size:15px}.choose>span{font-size:11px}.actions .btn{height:43px;font-size:13px}.journey-source{height:33px}
-  #map-zoom{right:12px;bottom:calc(319px + env(safe-area-inset-bottom));gap:7px}#map-zoom .ib{height:35px;width:35px}#scale,#map-key{display:none}
-  #geography:has(.journey-source) #map-zoom{bottom:calc(365px + env(safe-area-inset-bottom))}
+  #map-zoom{right:12px;bottom:319px;gap:7px}#map-zoom .ib{height:35px;width:35px}#scale,#map-key{display:none}
+  #geography:has(.journey-source) #map-zoom{bottom:365px}
   #expand{position:absolute;left:12px;bottom:88px;z-index:3}
-  #map-footer{font-size:8px;bottom:calc(5px + env(safe-area-inset-bottom))}#map-footer button{font-size:9px}
+  #map-footer{font-size:8px;bottom:5px}#map-footer button{font-size:9px}
   #geography.reduced #railbar{bottom:26px}#geography.reduced #map-zoom{bottom:90px}
   #toast{width:max-content;bottom:48%}
   .mark-label{font-size:13px}

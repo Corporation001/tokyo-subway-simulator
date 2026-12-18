@@ -7,7 +7,7 @@ The MIT license in the repository root covers the original source code and accom
 The game includes original artwork and AI-assisted visuals. The fictional advertisers, railway identities and symbols are part of the simulation. There is no affiliation with or endorsement by a railway operator.
 
 - Game artwork and rendered train covers in `public/art/`
-- The game icon in `public/mark.svg` and the graphic designs of fictional logos and marks, including the designs drawn by the renderer
+- The original game icon in `public/mark.svg`, its home screen and app icon PNG exports in `public/icons/`, and the graphic designs of fictional logos and marks, including the designs drawn by the renderer
 - Screenshots in `docs/images/`
 - The project's edits and arrangement of the sound bank in `public/audio/field.wav` and `public/audio/regions.json`
 

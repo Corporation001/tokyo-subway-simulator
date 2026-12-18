@@ -5,6 +5,7 @@ import './style.css'
 import './language.css'
 import './share.css'
 import './records.css'
+import './safe-area.css'
 import {lines,loadNetwork,mainCode,home,jst,optionsAt,terminal,routeName,destName,destIndex,progressAt,type Feed,type Journey,type Vehicle,type Dir,type Line} from './lines.ts'
 import {RailMap,type Pick} from './map.ts'
 import {icon,$,all,action,badge,jstatus,prefs,savePrefs,toast,escape,basis,rowText,volumeIcon,clockText,operatorLabel,type Preferences} from './ui.ts'
@@ -22,6 +23,7 @@ import {tripShare} from './share.ts'
 import {linkOptions,mapLinks,sendTrip} from './share-ui.ts'
 import {RecordBook} from './records.ts'
 import {openRecords} from './record-panel.ts'
+import {followDisplay,toggleFullscreen} from './display.ts'
 
 const app=$('#app')
 async function requestFeed(request?:Promise<Response|null>):Promise<Feed|undefined>{
@@ -69,7 +71,6 @@ async function init(){
       el.title=prefs.muted?tr('音をオン（M）','Unmute (M)'):tr('音をオフ（M）','Mute (M)')
       el.setAttribute('aria-label',el.title)
     })
-    all('.full').forEach(el=>el.innerHTML=icon(document.fullscreenElement?'Minimize':'Fullscreen',19))
   }
   function changeLanguage(code:Language){
     setLanguage(code)
@@ -273,9 +274,6 @@ async function init(){
     savePrefs();tools();active?.applySettings()
     if(!active)toast(prefs.muted?tr('走行音をオフにしました','Sound off'):tr('乗車・運転時の走行音をオンにしました','Train sounds on'),1700)
   }
-  function full(){
-    (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast(tr('このブラウザでは全画面にできません','Full screen is unavailable in this browser.')))
-  }
   let lightRequest=0,loadingSky:Game|undefined
   function skyStatus(error=''){
     const note=$('#light-state')
@@ -385,7 +383,7 @@ async function init(){
         back,chart,restart:(m,p)=>void play(m,p),
         settings:openSettings,help,records,
         report,
-        full,sound,vehicles:()=>({vehicles,now:feed?.now??0})
+        full:toggleFullscreen,sound,vehicles:()=>({vehicles,now:feed?.now??0})
       })
       active=game;pending=undefined
       gameRoot.hidden=false
@@ -449,7 +447,7 @@ async function init(){
       case 'help':help();break
       case 'credits':credits();break
       case 'sound':sound();break
-      case 'full':full();break
+      case 'full':void toggleFullscreen();break
       case 'ride':case 'drive':void play(k);break
       case 'copy-link':case 'share-link':void sendTrip(tripShare(location.href,journey,'map'),k==='share-link',true);break
       case 'link-options':linkOptions(journey);break
@@ -498,7 +496,7 @@ async function init(){
     if(ev.metaKey||ev.ctrlKey||ev.altKey||dlg.open||(ev.target as HTMLElement).matches('input,select'))return
     if(!$('#loading').hidden){if(ev.key==='Escape')back();return}
     if(ev.code==='KeyM')sound()
-    else if(ev.code==='KeyF')full()
+    else if(ev.code==='KeyF'&&!ev.repeat)void toggleFullscreen()
     else if(active?.onMap&&(ev.key==='Escape'||ev.code==='KeyG'))continueGame()
     else if(active&&!active.onMap)active.key(ev)
     else if(ev.key==='/'){ev.preventDefault();search(net,journey)}
@@ -506,7 +504,7 @@ async function init(){
     else if(ev.key==='+')map.zoom(1.55)
     else if(ev.key==='-')map.zoom(1/1.55)
   })
-  document.addEventListener('fullscreenchange',tools)
+  followDisplay()
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)active?.autoPause()
     else if(Date.now()-lastRequest>15000)void poll()

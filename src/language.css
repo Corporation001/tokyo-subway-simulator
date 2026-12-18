@@ -137,12 +137,12 @@ html:lang(en) .loader span{font-size:13px;text-align:center}
 @media (max-width:739px) {
   #railbar{transition:none}
   html:lang(en) .brand .identity-notice small{line-height:1.3}
-  #map-flags #layers{max-height:calc(100dvh - 135px);overflow-y:auto}
+  #map-flags #layers{max-height:calc(var(--safe-height) - 135px);overflow-y:auto}
 }
 /* A short landscape viewport needs a clear strip of map beside the card. */
 @media (max-height:524px) and (min-width:460px) {
   :root{--top:43px;--pad:10px;--side:12px}
-  #panel-anchor{display:flex;flex-direction:column;gap:6px;inset:8px auto 70px 10px;width:clamp(264px,40vw,315px)}
+  #panel-anchor{display:flex;flex-direction:column;gap:6px;inset:8px auto 70px 10px;width:clamp(264px,calc(var(--safe-width) * .4),315px)}
   #search{position:static;width:100%;height:32px;flex-shrink:0;font-size:12px}
   #card,html:lang(en) #card{position:relative;inset:auto;display:grid;grid-template-columns:minmax(0,1fr) 80px;min-height:0;max-height:none;overflow:auto;scrollbar-width:thin}
   .card-heading,.art{height:55px}
@@ -167,7 +167,7 @@ html:lang(en) .loader span{font-size:13px;text-align:center}
   .boundary{margin:-2px 0 5px}
   #expand{position:static}
   #map-flags>.glass{height:32px;min-width:32px}
-  #map-flags #layers{top:36px;max-height:calc(100dvh - 102px)}
+  #map-flags #layers{top:36px;max-height:calc(var(--safe-height) - 102px)}
   #geography #railbar,#geography:has(.journey-source) #railbar,#geography:has(.boundary) #railbar{bottom:21px;height:43px;width:max-content;max-width:calc(100% - 18px);gap:6px}
   .line-buttons{gap:5px;overflow-x:auto;padding:3px 2px;scrollbar-width:none}
   .line-buttons button{width:30px;height:30px}
@@ -182,10 +182,10 @@ html:lang(en) .loader span{font-size:13px;text-align:center}
 }
 /* At phone landscape heights the route strip needs its own column so
    Ride and Drive are visible without scrolling the card. */
-@media (max-height:378px) and (min-width:460px) {
+@container map-pane (max-height:378px) and (min-width:440px) {
   #panel-anchor{bottom:18px}
   #geography #railbar,#geography:has(.journey-source) #railbar,#geography:has(.boundary) #railbar{
-    left:calc(clamp(264px,40vw,315px) + 20px);right:10px;transform:none;width:auto;padding:0 8px
+    left:calc(clamp(264px,calc(var(--safe-width) * .4),315px) + 20px);right:10px;transform:none;width:auto;padding:0 8px
   }
   #railbar .line-buttons{flex:1;min-width:0}
   .line-buttons button{flex:none}

@@ -1,5 +1,5 @@
 import type {Feed,Line,Stop} from './lines.ts'
-import {pageMeta} from './page-meta.ts'
+import {pageLinks,pageMeta} from './page-meta.ts'
 import {displayLine,displayText} from './identity.ts'
 
 export type Language='ja'|'en'
@@ -29,12 +29,21 @@ export const tr=(ja:string,en:string)=>isEnglish()?en:ja
 export function applyDocumentLanguage(){
   document.documentElement.lang=language
   const meta=pageMeta[language]
+  const {canonical,alternate}=pageLinks(location.origin,language)
   document.title=meta.title
+  document.querySelector('meta[name="application-name"]')?.setAttribute('content',meta.title)
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content',meta.short)
+  document.querySelector('link[rel="manifest"]')?.setAttribute('href',meta.manifest)
+  document.querySelector('link[rel="canonical"]')?.setAttribute('href',canonical)
+  for(const [lang,href] of Object.entries(alternate)){
+    document.querySelector(`link[rel="alternate"][hreflang="${lang}"]`)?.setAttribute('href',href)
+  }
+  document.querySelector('meta[property="og:url"]')?.setAttribute('content',canonical)
   document.querySelector('meta[name="description"]')?.setAttribute('content',meta.description)
   document.querySelector('meta[property="og:title"]')?.setAttribute('content',meta.title)
   document.querySelector('meta[property="og:description"]')?.setAttribute('content',meta.social)
   document.querySelector('meta[property="og:locale"]')?.setAttribute('content',meta.locale)
-  document.querySelector('#boot img')?.setAttribute('alt',tr('読み込み中','Loading'))
+  document.querySelector('#boot img')?.setAttribute('alt',meta.loading)
 }
 export function setLanguage(next:Language){
   if(!supported(next))return

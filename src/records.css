@@ -40,11 +40,13 @@
   #game .menu-tools .ib{width:31px}
   #game .menu-tools [data-do=records]{font-size:12px;padding:0 4px}
 }
-@media(max-height:540px) and (orientation:portrait){
+@container controls (max-height:540px) and (orientation:portrait){
   #game #leg-score .new-best{position:absolute;right:calc(100% - 11px);top:-5px;padding:2px;background:#4a371c}
   #game #leg-score{position:relative}
   #game #leg-score .new-best span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-  #game #pause-layer .menu-board{width:calc(100% - 18px);max-height:calc(100dvh - 14px);padding:10px}
+}
+@container pause (max-height:540px) and (orientation:portrait){
+  #game #pause-layer .menu-board{width:calc(100% - 18px);max-height:calc(var(--safe-height) - 14px);padding:10px}
   #game #pause-layer .resume-stats{margin:6px 0;padding-block:5px}
   #game #pause-layer .menu-board .btn{margin-top:5px;height:35px;min-height:35px}
   #game #pause-layer .new-best{margin-bottom:5px;padding-block:2px}
@@ -52,13 +54,13 @@
   #game #pause-layer .menu-tools{margin-top:4px}
   #game #pause-layer .menu-identity{margin-top:7px}
 }
-@media(max-height:524px) and (orientation:landscape){
+@container pause (max-height:620px) and (min-width:460px){
   #game .menu-tools{gap:0}
   #game .menu-tools .ib{width:29px}
   #game .menu-tools [data-do=records]{font-size:11px;gap:4px}
   #game .menu-board .new-best{margin-bottom:4px;font-size:11px;padding:2px 5px}
 }
-#modal[data-kind=records]{width:min(608px,calc(100% - 24px));max-height:min(90dvh,900px)}
+#modal[data-kind=records]{width:min(608px,calc(100% - 24px));max-height:min(calc(var(--safe-height) * .90),900px)}
 #modal[data-kind=records] #dialog-content{padding-top:16px}
 #record-view{--rail-ride:#69d5d4;--rail-drive:#ffc46b;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #record-view .record-summary{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:4px;align-items:start;
@@ -145,7 +147,7 @@
   .record-confirm button{font-size:12px;padding-inline:4px}
 }
 @media(max-height:450px){
-  #modal[data-kind=records]{max-height:96dvh}
+  #modal[data-kind=records]{max-height:calc(var(--safe-height) * .96)}
   #modal[data-kind=records] .dialog-head{padding-block:5px}
   #record-view .record-summary{padding-block:7px}
   .record-tabs{padding-block:5px}

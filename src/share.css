@@ -47,17 +47,17 @@
   .stop-detail b{font-size:15px}
 }
 /* Leave the controller and door keys clear even on long station names. */
-@media(orientation:landscape) and (max-height:480px) and (max-width:760px){
+@container controls (orientation:landscape) and (max-height:480px) and (max-width:760px){
   #game #leg-score{justify-self:start;max-width:calc(100% - 196px)}
 }
-@media(orientation:portrait) and (max-height:540px){
+@container controls (orientation:portrait) and (max-height:540px){
   /* The station is already shown immediately above this compact result. */
   #game #leg-score{display:grid;grid-template-columns:auto 36px;gap:2px 7px;justify-self:start;padding:5px 6px 5px 10px}
   #game #leg-score b{display:none}
   #game #leg-score .score-link{grid-area:1/2/3/3}
 }
 @media(max-height:524px) and (min-width:460px){
-  #modal[data-kind=share]{width:min(670px,calc(100% - 24px));max-height:94dvh}
+  #modal[data-kind=share]{width:min(670px,calc(100% - 24px));max-height:calc(var(--safe-height) * .94)}
   #modal[data-kind=share] .dialog-head{padding:5px 12px 5px 16px}
   #modal[data-kind=share] #dialog-content{display:grid;grid-template-columns:1fr 1.15fr;gap:6px 14px;
     padding:12px 14px;align-items:center}
@@ -66,8 +66,10 @@
   #modal[data-kind=share] .share-text{grid-area:1/2/3/3;min-width:0;margin:0;font-size:12px}
   #modal[data-kind=share] .share-actions{grid-area:3/2}
   #modal[data-kind=share] #share-status{grid-column:1/-1;margin:0}
+}
+@container pause (max-height:620px) and (min-width:460px){
   #game #pause-layer .menu-board{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);
-    align-items:center;gap:14px;max-height:94dvh;width:min(680px,calc(100% - 24px));padding:12px}
+    align-items:center;gap:14px;max-height:calc(var(--safe-height) * .94);width:min(680px,calc(100% - 24px));padding:12px}
   #game .menu-board .btn:first-child{margin-top:0}
   #game .menu-board .btn{font-size:12px}
   #game .menu-board .resume-stats{gap:5px}

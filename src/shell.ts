@@ -1,5 +1,6 @@
 import {$,action,icon,identityNotice} from './ui.ts'
 import {tr,isEnglish} from './i18n.ts'
+import {fullscreenButton} from './display.ts'
 
 // Keep both map canvases, the running game, and any open audio context mounted.
 export const shell=`
@@ -68,7 +69,7 @@ export function renderChrome(onMap=false){
         ${action('sound','Volume2',tr('サウンド切り替え（M）','Toggle sound (M)'),19,'sound')}
         ${action('settings','Settings',tr('設定','Settings'),19)}
         ${action('help','CircleHelp',tr('遊び方と操作','How to play'),20)}
-        ${action('full','Fullscreen',tr('全画面（F）','Full screen (F)'),19,'full')}
+        ${fullscreenButton()}
       </div>
     </div>`
   $('#search').innerHTML=`${icon('Search',18)}<span>${tr('駅名・路線名を検索','Find a station or line')}</span><kbd>/</kbd>`

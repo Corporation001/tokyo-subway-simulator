@@ -8,6 +8,14 @@ Drive or ride Tokyo's 13 subway lines and the Hōnanchō branch in a browser. Pi
 
 This is an unofficial personal project built with Codex, TypeScript, Three.js and Web Audio. Track paths follow geographic data for each direction. Station interiors, rolling stock, signals, sound and gradients are approximations. For actual travel, consult the operators.
 
+## Launch from your home screen in v1.2.4
+
+On iPhone, open the game in Safari, tap **Share** and choose **Add to Home Screen**. Turn on **Open as Web App** if you see it. On Android and desktop, use the install option in a supported browser.
+
+The app opens on the map without starting a trip. Controls stay clear of screen cutouts and the home indicator. The full-screen button is hidden in the installed app and in browsers without full-screen support. Playing requires an internet connection.
+
+You can still share a specific trip. Search engines get one canonical page per language, `/?lang=ja` and `/?lang=en`. The `/api/` routes remain excluded from crawling.
+
 ## My trips and personal bests in v1.2.3
 
 Use the trophy on the map, **View my trips** in the line list, or **My trips** on the pause and terminus screens. Select a line name to see its sections, directions and stop results. **Select** opens a line on the map. Tap a recent trip or personal best to set up another run.

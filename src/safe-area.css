@@ -1,0 +1,67 @@
+/* Keep the map's coordinate system aligned with its actual input surface.
+   In 3D, the scene fills the screen and only its controls are inset. */
+#hub,#game #heads-up{position:absolute;inset:var(--safe-insets);width:auto;height:auto}
+#hub{container:map-pane / size}
+#game #heads-up{container:controls / size}
+#game #pause-layer{container:pause / size}
+#game #pause-layer,#game #route-layer,#loading{
+  padding:var(--safe-insets);
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr);
+}
+#modal{position:fixed;inset:var(--safe-insets);max-width:calc(var(--safe-width) - 20px)}
+#toast{max-width:calc(var(--safe-width) - 24px);left:calc(var(--safe-left) + var(--safe-width) * .5)}
+#hud-return{top:calc(15px + var(--safe-top));right:calc(15px + var(--safe-right))}
+
+/* An inset landscape phone may have a tablet's viewport width but less
+   room for the map toolbar. Keep every primary action reachable. */
+@media(max-height:524px) and (min-width:460px){
+  #topbar{padding-inline:10px;gap:10px}
+  #topbar nav,#topbar .tools{gap:6px}
+  #topbar .brand span,#topbar .tokyo-time,#topbar #online span,#topbar .toolset:before{display:none}
+  #topbar nav button.current,#topbar nav [data-do=status] span,#topbar nav [data-do=records] span{display:none}
+  #topbar .toolset{padding-left:0}
+  #topbar .toolset .ib{width:30px}
+  #topbar .identity-notice{margin-left:0;padding-left:5px}
+  #topbar .brand b{width:62px;font-size:11px}
+  #topbar #continue{height:29px;font-size:11px}
+  #card .card-heading{position:relative}
+}
+@container map-pane (max-width:555px) and (orientation:landscape){
+  #topbar .brand b,#topbar #online{display:none}
+  #topbar nav{margin-left:auto}
+}
+@container map-pane (max-height:318px) and (orientation:landscape){
+  #panel-anchor{inset-block:5px 17px;gap:4px}
+  #card .card-heading,#card .art{height:42px}
+  #card .journey-source{height:24px}
+  #card .choose{height:29px}
+  #card .choices{padding-bottom:4px}
+}
+@container map-pane (max-height:570px) and (orientation:portrait){
+  #geography #map-zoom,#geography:has(.journey-source) #map-zoom{top:57px;bottom:auto}
+  #map-zoom>div:first-child{display:flex;flex-direction:row}
+  #map-zoom>div:first-child .ib+.ib{border-top:0;border-left:1px solid var(--stroke)}
+  #card{min-height:0}
+  #card .card-heading,#card .art{height:55px}
+  #card .choices{padding-block:0 7px}
+  #card .journey-source{height:29px}
+  #card .choose{height:35px}
+  #card .actions .btn{height:38px;min-height:38px}
+  #geography:not(.reduced) #railbar{bottom:243px}
+  #geography:not(.reduced):has(.boundary) #railbar{bottom:262px}
+}
+@container controls (max-height:405px) and (orientation:landscape){
+  #game .mascon-panel{height:min(245px,calc(var(--safe-height) - 130px))}
+}
+@container controls (max-width:617px) and (orientation:landscape){
+  #game .console.sliding{width:99px}
+  #game[data-mascon=slider][data-mode=drive] .views-and-action{left:calc(50% - 12px)}
+}
+@container controls (max-width:550px) and (orientation:landscape){
+  #game .drive-bottom{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px}
+  #game .drive-bottom .views-and-action{position:static;transform:none}
+  #game .drive-bottom .views{width:100%;gap:0}
+  #game .drive-bottom .views button{min-width:0;flex:1;padding-inline:0}
+  #game .drive-bottom .dial{width:90px}
+}

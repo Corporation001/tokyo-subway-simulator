@@ -22,7 +22,7 @@
 .console:not(.sliding) #horn{flex:1 0 100%;height:34px;font-size:13px}
 
 .mascon-panel{
-  position:absolute;right:-1px;bottom:calc(100% + 11px);width:var(--gate-width);height:clamp(272px,42dvh,356px);
+  position:absolute;right:-1px;bottom:calc(100% + 11px);width:var(--gate-width);height:clamp(272px,calc(var(--safe-height) * .42),356px);
   display:grid;grid-template-rows:25px 1fr 25px;align-items:stretch;padding:3px 0;
   font-variant-numeric:tabular-nums;pointer-events:auto;touch-action:none
 }
@@ -108,7 +108,7 @@
   .sliding #driver #horn{grid-column:1/-1;font-size:13px}
   .mascon-panel{
     bottom:-1px;right:calc(-1px - var(--gate-gap) - var(--gate-width));
-    height:clamp(245px,34dvh,310px);grid-template-rows:21px 1fr 21px
+    height:clamp(245px,calc(var(--safe-height) * .34),310px);grid-template-rows:21px 1fr 21px
   }
   #mascon{--grip-width:29px}
   .notches span{font-size:10px;width:23px}
@@ -118,7 +118,7 @@
   .mascon-panel b{font-size:10px}
 }
 @media(max-width:760px),(max-height:480px){
-  .console.sliding{--gate-width:64px;--gate-gap:5px;width:clamp(90px,calc(100vw - 244px),119px);padding:5px}
+  .console.sliding{--gate-width:64px;--gate-gap:5px;width:clamp(90px,calc(var(--safe-width) - 244px),119px);padding:5px}
   .sliding #mode-swap{height:25px;justify-content:center;gap:7px}
   .sliding #mode-swap span{display:none}
   .sliding #mode-swap .ico:last-child{display:block}
@@ -133,7 +133,7 @@
 @media(orientation:landscape) and (max-height:405px){
   .console:not(.sliding) #horn{height:27px;font-size:11px}
   .sliding #driver button{height:30px;min-height:30px}
-  .mascon-panel{height:min(245px,calc(100dvh - 130px));grid-template-rows:18px 1fr 18px}
+  .mascon-panel{height:min(245px,calc(var(--safe-height) - 130px));grid-template-rows:18px 1fr 18px}
   .notches span{line-height:1.1}
   .notches span:nth-child(odd):not(:first-child,:last-of-type,.selected){font-size:0}
   .notches span:nth-child(odd):not(:first-child,:last-of-type,.selected)::after{left:calc(100% + 4px);width:3px}
@@ -150,13 +150,13 @@
 /* In the cab the sheet starts just below the bottom edge of the windshield.
    Keep the instrument, its pointer and the camera geometry where they are. */
 @media(min-width:950px) and (min-height:700px){
-  #game[data-sheet=left] .speedo{bottom:calc(44dvh - var(--pad))}
-  #game[data-sheet=left] .drive-bottom:has(.sliding) #hint{bottom:calc(100% + 44dvh - var(--pad) + 10px)}
+  #game[data-sheet=left] .speedo{bottom:calc(calc(var(--safe-height) * .44) - var(--pad))}
+  #game[data-sheet=left] .drive-bottom:has(.sliding) #hint{bottom:calc(100% + calc(var(--safe-height) * .44) - var(--pad) + 10px)}
   #game[data-sheet=right][data-mode=drive] .console:not(.sliding),
-  #game[data-sheet=right] .console:has(#follow:not([hidden])){position:relative;bottom:calc(44dvh - var(--pad))}
+  #game[data-sheet=right] .console:has(#follow:not([hidden])){position:relative;bottom:calc(calc(var(--safe-height) * .44) - var(--pad))}
 }
 @media(min-width:950px) and (min-height:700px) and (max-aspect-ratio:17/10){
   #game[data-sheet=right] .sliding .mascon-panel{
-    bottom:calc(44dvh - var(--pad) - 50px);height:min(356px,calc(56dvh - 126px))
+    bottom:calc(calc(var(--safe-height) * .44) - var(--pad) - 50px);height:min(356px,calc(calc(var(--safe-height) * .56) - 126px))
   }
 }

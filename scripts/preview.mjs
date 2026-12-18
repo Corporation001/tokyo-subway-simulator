@@ -5,6 +5,7 @@ import {resolve,sep,extname} from 'node:path'
 import {Readable} from 'node:stream'
 import {pathToFileURL} from 'node:url'
 const types={'.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.json':'application/json',
+ '.webmanifest':'application/manifest+json',
  '.woff2':'font/woff2','.js':'text/javascript; charset=utf-8','.css':'text/css','.wav':'audio/wav','.txt':'text/plain; charset=utf-8','.md':'text/plain; charset=utf-8'}
 export async function preview(dist,port){
   const root=resolve(dist,'client')
@@ -18,7 +19,9 @@ export async function preview(dist,port){
   }}}
   const server=createServer(async (req,res)=>{
     try{
-      const request=new Request(new URL(req.url,'http://127.0.0.1:'+server.address().port),{method:req.method})
+      const url=new URL(req.url,'http://'+req.headers.host)
+      if(!['127.0.0.1','localhost'].includes(url.hostname))return res.writeHead(403).end()
+      const request=new Request(url,{method:req.method})
       const reply=await worker.fetch(request,env,{})
       res.writeHead(reply.status,Object.fromEntries(reply.headers))
       if(reply.body&&req.method!=='HEAD')Readable.fromWeb(reply.body).pipe(res)

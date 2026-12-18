@@ -4,6 +4,7 @@ import {icon,$,action,badge,escape,dataBadge,rowText,jstatus,prefs,operatorLabel
 import {displayLine,displayCode} from './identity.ts'
 import {driveKeys} from './mascon.ts'
 import {coverage,type Records} from './records.ts'
+import {canToggleFullscreen,isStandalone} from './display.ts'
 import {tr,isEnglish,stationName,place,lineName,operatorName,modelName,serviceType,statusMessage} from './i18n.ts'
 
 const d=$<HTMLDialogElement>
@@ -257,6 +258,12 @@ export function settings(){
 export function help(){
   const {power,brake}=driveKeys[prefs.powerKey]
   modal(tr('遊び方と操作','How to play'),`<div class="guide">
+    <h3>${tr('ホーム画面から遊ぶ','Play from your home screen')}</h3>
+    <p id="install-guide">${isStandalone()?tr(
+      'アドレスバーのないアプリ画面で起動しています。プレイには通信が必要です。',
+      'You are playing in an app window without an address bar. An internet connection is required.'):tr(
+      'iPhoneはSafariの共有メニューで「ホーム画面に追加」を選び、「Webアプリとして開く」があればオンにします。AndroidやPCではブラウザの「アプリをインストール」から追加できます。プレイには通信が必要です。',
+      'On iPhone, use Share in Safari, then Add to Home Screen. Turn on Open as Web App if shown. On Android or desktop, choose Install app in a supported browser. An internet connection is required.')}</p>
     <h3>${tr('出発する','Plan a trip')}</h3><p>${tr(
       '路線や地図上の駅を選び、出発駅と行き先を設定します。動いている列車は地図の矢印か「列車一覧」から選べます。乗り込んだ後の走行はシミュレーションです。',
       'Choose a line or a station on the map, then set your starting station and direction. To board a train already in service, select an arrow on the map or open the Train list. Once you board, the simulator takes over.')}</p>
@@ -288,8 +295,9 @@ export function help(){
       ['乗車と運転を交代','Switch between Ride and Drive','C'],['速度倍率を変更','Change simulation speed','T'],
       ['停車駅・路線の高低差','Stops and elevation profile','L'],['運行マップと走行を切り替え','Toggle network map','G'],
       ['一時停止・再開','Pause or resume','P'],['HUD を隠す','Toggle HUD','H'],['音のオン・オフ','Mute or unmute','M'],
-      ['全画面','Toggle fullscreen','F'],['メニュー','Menu','Esc']
-    ].map(([ja,en,key])=>`<div><span>${tr(ja,en)}</span><kbd>${key}</kbd></div>`).join('')}</div>
+      ['メニュー','Menu','Esc']
+    ].map(([ja,en,key])=>`<div><span>${tr(ja,en)}</span><kbd>${key}</kbd></div>`).join('')}
+      <div id="fullscreen-key" ${canToggleFullscreen()?'':'hidden'}><span>${tr('全画面','Toggle full screen')}</span><kbd>F</kbd></div></div>
     <p>${tr('運転に慣れるまでは、設定の「ブレーキ補助」を使えます。乗り過ごした場合は停止位置の修正を選択してください。','While you learn to drive, try Brake assist in Settings. If you overshoot the marker, choose Adjust stop.')}</p>
     <button class="link-row" data-do="credits">${icon('Info',17)}${tr('データについて','About the data')}</button></div>`,'help')
 }

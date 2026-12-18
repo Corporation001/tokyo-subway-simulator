@@ -9,6 +9,7 @@ import {drivingSide} from './train/nose.ts'
 import {manualStops} from './share.ts'
 import {resultLinks} from './share-ui.ts'
 import type {RecordUpdate} from './records.ts'
+import {fullscreenButton} from './display.ts'
 
 export const views:[CameraType,string,string,Icon][]=[
   ['cab','運転台','Cab','Gauge'],['passenger','客室','Interior','Armchair'],['window','窓際','Window','Eye'],
@@ -413,7 +414,7 @@ export class Hud {
        <button class="btn light" data-act="restart">${icon('RotateCcw',17)}${tr('最初からやり直す','Restart trip')}</button>
        <button class="btn light" data-act="exit">${icon('MapIcon',17)}${tr('路線マップに戻る','Back to network map')}</button>
        <div class="menu-tools"><button data-do="records">${icon('Trophy',17)}${tr('走行記録','My trips')}</button>
-         ${act('help',tr('操作方法','How to play'),'CircleHelp')}${act('settings',tr('設定','Settings'),'Settings')}${act('sound',tr('音声切替','Toggle sound'),prefs.muted?'VolumeOff':'Volume2')}${act('full',tr('全画面','Toggle fullscreen'),'Fullscreen')}</div>
+         ${act('help',tr('操作方法','How to play'),'CircleHelp')}${act('settings',tr('設定','Settings'),'Settings')}${act('sound',tr('音声切替','Toggle sound'),prefs.muted?'VolumeOff':'Volume2')}${fullscreenButton(true)}</div>
        <div class="identity-notice menu-identity">${identityNotice()}</div>
     </section></article>`
   }

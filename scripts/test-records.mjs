@@ -94,8 +94,23 @@ try{
   await shown('#leg-score .new-best',90000);await key('KeyT')
   await fit('#leg-score button,#door,#assist,#horn')
   await screen('arrival')
+  // On a notched phone the result must stay clear of the lever and door controls.
+  const cdp=await context.newCDPSession(page)
+  await cdp.send('Emulation.setSafeAreaInsetsOverride',{insets:{top:44,bottom:34}})
+  await fit('#leg-score button,#door,#assist,#horn,#mode-swap')
+  assert.ok(await at('#leg-score').evaluate(b=>{
+    const r=b.getBoundingClientRect()
+    return ['.mascon-panel','.console'].every(s=>{
+      const other=document.querySelector(s).getBoundingClientRect()
+      return r.right<=other.left||r.bottom<=other.top
+    })
+  }))
+  await screen('safe-arrival')
   await key('KeyP')
   await shown('#pause-layer .new-best')
+  await fit('#pause-layer button')
+  await cdp.send('Emulation.setSafeAreaInsetsOverride',{insets:{}})
+  await cdp.detach()
   const first=await raw()
   const item=JSON.parse(first).recent[0]
   assert.deepEqual([item.code,item.from,item.to,item.automatic,item.assisted,item.corrected],['M',7,8,false,true,false])
