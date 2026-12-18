@@ -88,6 +88,7 @@ async function checkPreview(dist){
       loading:['scripts/test-loading.mjs'],sharing:['scripts/test-sharing.mjs'],
       records:['scripts/test-records.mjs'],
       webApp:['scripts/test-web-app.mjs'],
+      platform:['scripts/test-platform.mjs'],
       mascon:['scripts/test-mascon.mjs'],operations:['scripts/test-operations.mjs'],ride:['scripts/measure-ride.mjs']
     })){
       try{checks[name]=await execute(name,args,root,{PORT,VERIFY_DIR:out})}

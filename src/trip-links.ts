@@ -4,7 +4,8 @@ import {branches,home,type Journey,type Network} from './lines.ts'
 import {departures,lastCall,stationRun} from './services.ts'
 import type {Mode} from './simulation.ts'
 
-export type LinkMode='map'|Mode
+export type StartMode=Mode|'platform'
+export type LinkMode='map'|StartMode
 const routeKeys=['line','from','dir','service']
 
 /** 'from' is the zero-based visit on this line. A station number alone
@@ -25,7 +26,7 @@ export function readTrip(net:Network,query:string){
   // Don't auto-launch the wrong route when a damaged link loses its origin.
   const hasRoute=routeKeys.some(k=>params.has(k))
   const mode:LinkMode=(validStart||!hasRoute)&&
-    (requested==='drive'||requested==='ride')?requested:'map'
+    (requested==='drive'||requested==='ride'||requested==='platform')?requested:'map'
   return {plan,mode,preset:hasRoute||params.has('mode')}
 }
 

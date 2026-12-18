@@ -13,7 +13,7 @@ export function mapLinks(){
   return `<div class="trip-links" role="group" aria-label="${tr('区間の共有','Share trip')}">
     ${action('copy-link','Link2',tr('この区間の地図リンクをコピー','Copy map link for this trip'))}
     ${canShare()?action('share-link','Share',tr('この区間の地図を共有','Share this trip on the map')):''}
-    ${action('link-options','ChevronDown',tr('地図・乗車・運転のリンクを選ぶ','Choose a map, ride or drive link'),16)}
+    ${action('link-options','ChevronDown',tr('地図・ホーム・乗車・運転のリンクを選ぶ','Choose a map, platform, ride or drive link'),16)}
   </div>`
 }
 
@@ -77,7 +77,7 @@ export async function sendTrip(data:Payload,native:boolean,linkOnly=false){
 
 export function linkOptions(plan:Journey){
   let selected:LinkMode='map'
-  const modes=[['map',tr('地図','Map')],['ride',tr('乗車','Ride')],['drive',tr('運転','Drive')]] as const
+  const modes=[['map',tr('地図','Map')],['platform',tr('ホーム','Platform')],['ride',tr('乗車','Ride')],['drive',tr('運転','Drive')]] as const
   const payload=()=>tripShare(location.href,plan,selected)
   const label=tr('リンクの開始画面','Open link in')
   modal(tr('区間を共有','Share trip'),`<p class="trip-description"></p>

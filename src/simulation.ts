@@ -84,6 +84,7 @@ export class Simulation {
   get lineSpeed(){return this.course.limit(this.position)}
   get remaining(){return this.target.d-this.position}
   get stopped(){return this.phase!=='driving'&&this.phase!=='missed'}
+  get canAlight(){return (this.phase==='open'||this.phase==='end')&&this.speed===0&&this.doors===1}
   get score(){return this.results.length?Math.round(this.results.reduce((a,b)=>a+b.score,0)/this.results.length):0}
   get destination(){return this.final.stop.name}
   get service(){return serviceName(this.plan)}

@@ -14,7 +14,9 @@ import {search,stationDialog,modal,lineList,trainDialog,settings,serviceDialog,d
 import {serviceName,stationRun} from './services.ts'
 import {shell,renderChrome} from './shell.ts'
 import {tr,isEnglish,applyDocumentLanguage,setLanguage,stationName,lineName,operatorName,place,modelName,serviceType,type Language} from './i18n.ts'
-import type {Mode} from './simulation.ts'
+import type {StartMode} from './trip-links.ts'
+import type {StartOptions} from './platform.ts'
+import type {WebGLRenderer} from 'three'
 import type {Game} from './game.ts'
 import {loadTracks,nextFrame,preparation} from './preparation.ts'
 import {startTripAudio,endTripAudio} from './audio-session.ts'
@@ -46,8 +48,9 @@ async function init(){
   const initial=readTrip(net,location.search)
   const records=new RecordBook(net)
   let journey=initial.plan
+  let pendingSelection=false
   let active:Game|undefined
-  let pending:{controller:AbortController;audio?:AudioContext}|undefined
+  let pending:{controller:AbortController;audio?:AudioContext;renderer?:WebGLRenderer}|undefined
   let feed:Feed|undefined
   let vehicles:Vehicle[]=[]
   let refreshTimer=0,loading=false,request=0,lastRequest=0
@@ -185,7 +188,10 @@ async function init(){
         <button class="switch-model" data-do="trains" title="${tr('運行中の列車を選択','Pick a train on this line')}">${icon('TrainFront',15)}${tr('列車選択','Pick train')}${icon('ChevronRight',13)}</button>
       </div>
       <div class="choices">
-        ${vehicleText}
+        <div class="journey-options">${vehicleText}
+          <button data-do="platform" title="${escape(stationName(origin))} · ${tr('ホームで待つ','Wait on the platform')}">
+            ${icon('PersonStanding',16)}${tr('ホームで待つ','Wait on platform')}</button>
+        </div>
         <div class="journey">
           <div class="dots"><i></i><i></i></div>
           <button data-do="stations" class="choose" aria-label="${tr('出発駅','From')} ${stationName(origin)}" title="${escape(track)}">
@@ -223,6 +229,7 @@ async function init(){
   function select(plan:Journey,fly:'none'|'center'|'fit'|'reveal'='none',reopen=true){
     if(reopen)close()
     journey=plan
+    pendingSelection=false
     if(reopen){
       $('#card').hidden=false;$('#expand').hidden=true
       $('#geography').classList.remove('reduced')
@@ -314,6 +321,7 @@ async function init(){
     request++;loadingSky=undefined;$('#loading').hidden=true
     if(pending){
       pending.controller.abort()
+      pending.renderer?.dispose();pending.renderer?.forceContextLoss()
       endTripAudio(pending.audio)
       pending=undefined
     }
@@ -321,11 +329,13 @@ async function init(){
     $('#game').inert=false
     $('#game').hidden=true;$('#hub').hidden=false
     map.player=undefined;$('#continue').hidden=true
+    if(pendingSelection)select(journey,'none',false)
     map.setVisible(true);close();tools()
     reflectTrip(journey)
   }
   function chart(line:Line,d:number,dir:Dir){
     $('#game').hidden=true;$('#hub').hidden=false;$('#continue').hidden=false
+    if(pendingSelection)select(journey,'none',false)
     map.player={line,d,dir};map.setVisible(true)
     reflectTrip(journey)
     tools()
@@ -341,9 +351,10 @@ async function init(){
     map.setVisible(false);$('#game').hidden=false;$('#hub').hidden=true
     active.fromMap()
   }
-  async function play(mode:Mode,plan=journey,direct=false){
+  async function play(mode:StartMode,plan=journey,direct=false,options?:StartOptions){
     if(!$('#loading').hidden)return
     close()
+    if(mode==='platform'&&plan.train)plan=stationRun(plan.line,plan.start,plan.dir)
     if(plan!==journey)select(plan,'none',false)
     if(plan===journey&&plan.train&&feed){
       plan={...plan,train:{...plan.train,progress:progressAt(plan.train,(Date.now()-feed.now)/1000)}}
@@ -361,15 +372,16 @@ async function init(){
       meter.setAttribute('aria-valuenow',String(value))
       meter.style.setProperty('--fraction',String(value/100))
     })
-    $('#preparing').textContent=lineName(plan.line.code)+tr('　',' · ')+modelName(plan.line)
+    $('#preparing').textContent=lineName(plan.line.code)+tr('　',' · ')+
+      (mode==='platform'?stationName(plan.line.stops[plan.start]):modelName(plan.line))
     cover.hidden=false;gameRoot.inert=true
     map.setVisible(false);$('#hub').hidden=true
     const previous=active?.audioContext
-    active?.dispose(true);active=undefined
+    const renderer=active?.dispose(true);active=undefined
     const audio=startTripAudio(previous,prefs.muted?0:prefs.volume,{deferPlayback:direct})
     reflectTrip(plan,mode)
     const controller=new AbortController()
-    pending={controller,audio}
+    pending={controller,audio,renderer}
     try{
       // Keep the first 0% frame even on a warm restart.
       const firstPaint=nextFrame().then(nextFrame)
@@ -380,14 +392,16 @@ async function init(){
       await nextFrame()
       if(token!==request)return
       const game=new Game(net,plan,mode,audio,{
-        back,chart,restart:(m,p)=>void play(m,p),
+        back,chart,restart:(m,p,o)=>void play(m,p,false,o),
+        // The map is suspended. Defer its layout and photo until it is shown.
+        select:p=>{journey=p;pendingSelection=true},
         settings:openSettings,help,records,
         report,
         full:toggleFullscreen,sound,vehicles:()=>({vehicles,now:feed?.now??0})
       })
       active=game;pending=undefined
       gameRoot.hidden=false
-      await game.open(tracks)
+      await game.open(tracks,options,renderer)
       if(token!==request)return
       tools()
       report('ready')
@@ -409,7 +423,7 @@ async function init(){
       modal(tr('乗車を開始できません','Unable to start the trip'),`<p class="note">${message}</p>
         <button class="btn amber" id="retry-trip">${tr('もう一度試す','Try again')}</button>
         <button class="link-row" data-do="dismiss">${tr('路線マップへ戻る','Back to the map')}</button>`,'retry')
-      $('#retry-trip').onclick=()=>void play(mode,plan)
+      $('#retry-trip').onclick=()=>void play(mode,plan,false,options)
     }
   }
   function execute(k:string){
@@ -448,7 +462,7 @@ async function init(){
       case 'credits':credits();break
       case 'sound':sound();break
       case 'full':void toggleFullscreen();break
-      case 'ride':case 'drive':void play(k);break
+      case 'ride':case 'drive':case 'platform':void play(k);break
       case 'copy-link':case 'share-link':void sendTrip(tripShare(location.href,journey,'map'),k==='share-link',true);break
       case 'link-options':linkOptions(journey);break
       case 'cancel-load':back();break

@@ -31,6 +31,7 @@ export interface Train {
   setInteriorCar:(index:number)=>void
   warmPrints:(renderer:WebGLRenderer)=>void
   refreshLanguage:()=>void
+  setService:(destination:string,number:string,labels:RunLabels)=>void
   update:(speedKmh:number,notch:number,leftDoor:number,rightDoor:number,timeSeconds:number,stationName:string,atStation?:boolean,lineSpeed?:number)=>void
   dispose:()=>void
 }
@@ -149,6 +150,7 @@ export function* assembleTrain(code:string,destination:string,service:string,sto
     gripStops:(camera,point)=>lever&&gripStops(lever,f,camera,point),
     setInteriorCar,
     refreshLanguage:prints.refreshLanguage,
+    setService:prints.setService,
     update(speed,notch,left,right,time,next,atStation,lineSpeed){
       const l=clamp(left),r=clamp(right)
       materials.doors.set(l,r)

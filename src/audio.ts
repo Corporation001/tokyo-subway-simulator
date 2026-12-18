@@ -3,9 +3,21 @@ import type { Simulation, EventName } from './simulation.ts'
 import { releaseTripAudio, setTripAudioEnabled } from './audio-session.ts'
 
 type Listener = 'cab' | 'passenger' | 'window' | 'exterior' | 'front'
-type Cue = { type:'event'; name:EventName; at:number; side:number; doors:number }
+// Metres in the platform's coordinates. Positive longitudinal points along
+// the selected service, positive lateral to its right. Yaw is in radians.
+export type PlatformTrainSound = {
+  dir:1|-1; center:number; track:number; half:number; speed:number; acceleration:number
+  doors:number; through:boolean; horn:boolean
+}
+export type PlatformSound = {
+  at:number; tunnel:boolean; ear:number; facing:number; lateral:number; trains:PlatformTrainSound[]
+}
+type Frame = ReturnType<typeof acousticFrame> | PlatformSound & {
+  type:'platform'; manual:false; camera:'platform'; paused:boolean; volume:number; rate:number
+}
+type Cue = { type:'event'; name:EventName; at:number; side:number; doors:number; dir?:1|-1 }
   | { type:'notch'; notch:number } | { type:'horn'; held:boolean }
-type Command = ReturnType<typeof acousticFrame> | Cue | { type:'dispose' }
+type Command = Frame | Cue | { type:'dispose' }
 type Fallback = {
   receive:(command:Command)=>void
   render:(left:Float32Array, right:Float32Array, offset:number, size:number)=>void
@@ -67,7 +79,7 @@ export class RailAudio {
   private post?: (msg:Command)=>void
   private readonly abort = new AbortController()
   private pending?:Promise<void>
-  private latest?:ReturnType<typeof acousticFrame>
+  private latest?:Frame
   private framePending = false
   private cues:{ msg:Cue; expires:number }[]=[]
 
@@ -162,21 +174,34 @@ export class RailAudio {
     if (this.cues.length === 12) this.cues.shift()
     this.cues.push({msg,expires:performance.now()+150})
   }
-  update(sim:Simulation, camera:Listener, paused:boolean, volume:number, rate:number, car = 0, passing = Infinity) {
+  private frame(frame:Frame) {
     if (!this.ctx || this.abort.signal.aborted) return
-    const changed = this.latest && (camera !== this.latest.camera || this.latest.manual !== (sim.mode === 'drive'))
+    const { camera, manual, paused, volume } = frame
+    const changed = this.latest && (camera !== this.latest.camera || this.latest.manual !== manual || frame.at < this.latest.at)
     if (paused || !volume || changed) this.cues.length = 0
-    this.latest = acousticFrame(sim, camera, paused, volume, rate, car, passing)
+    this.latest = frame
     this.framePending = true
     this.flush()
     setTripAudioEnabled(this.ctx,!paused && volume > 0)
   }
+  update(sim:Simulation, camera:Listener, paused:boolean, volume:number, rate:number, car = 0, passing = Infinity) {
+    if (!this.ctx || this.abort.signal.aborted) return
+    this.frame(acousticFrame(sim, camera, paused, volume, rate, car, passing))
+  }
+  updatePlatform(frame:PlatformSound, paused:boolean, volume:number, rate:number) {
+    this.frame({ ...frame, type:'platform', manual:false, camera:'platform', paused, volume, rate })
+  }
+  platformEvent(name:EventName, frame:PlatformSound, dir:1|-1) {
+    if (this.latest?.type !== 'platform' || this.latest.paused || !this.latest.volume) return
+    const train = frame.trains.find(train=>train.dir === dir)
+    if (train) this.cue({ type:'event', name, at:frame.at, side:0, doors:train.doors, dir })
+  }
   event(name:EventName, sim:Simulation) {
-    if (!this.ctx) return
+    if (!this.ctx || this.latest?.type === 'platform') return
     this.cue({ type:'event', name, at:sim.elapsed, side:sim.current.side, doors:sim.doors })
   }
   notch(sim:Simulation) {
-    if (sim.mode !== 'drive' || !this.latest?.volume || this.latest.paused) return
+    if (sim.mode !== 'drive' || !this.latest?.manual || !this.latest.volume || this.latest.paused) return
     this.cue({ type:'notch', notch:sim.notch })
   }
   horn(held:boolean) {

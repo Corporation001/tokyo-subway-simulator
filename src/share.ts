@@ -54,7 +54,8 @@ export function tripShare(base:string,plan:Journey,mode:LinkMode,results:readonl
     }
     rows.push(tr('同じ区間に挑戦','Try this drive')+' · '+route)
   }else{
-    const action=mode==='drive'?tr('運転','Drive'):mode==='ride'?tr('乗車','Ride'):tr('路線マップ','Network map')
+    const action=mode==='platform'?tr('ホームで待つ','Wait on the platform'):
+      mode==='drive'?tr('運転','Drive'):mode==='ride'?tr('乗車','Ride'):tr('路線マップ','Network map')
     rows.push(route+' · '+action)
   }
   if(plan.train)rows.push(tr('駅からのフリー走行リンク','Link starts a free run from the station'))

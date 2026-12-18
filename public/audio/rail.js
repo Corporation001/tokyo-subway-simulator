@@ -116,6 +116,7 @@ class AirHorn {
   }
   reset() {
     this.active = this.held = false
+    this.doppler = 1
     this.minimum = this.tail = this.cut = 0
     this.pressure = this.valve = this.low = this.high = this.drift = this.wind = 0
     this.filtered = this.left = this.right = this.echoL = this.echoR = 0
@@ -162,7 +163,7 @@ class AirHorn {
     this.seed = (Math.imul(1664525, this.seed) + 1013904223) | 0
     const noise = this.seed / 2147483648
     this.wind += this.flutter * (noise - this.wind)
-    const pitch = 1 - (open ? .082 : .047)*(1-p) + .0023*sin(this.drift) + .032*this.wind
+    const pitch = this.doppler * (1 - (open ? .082 : .047)*(1-p) + .0023*sin(this.drift) + .032*this.wind)
     this.low += 231.1 * pitch / this.rate
     this.high += 298.2 * (pitch + .001*sin(this.drift*2)) / this.rate
     this.drift += 3.7 / this.rate
@@ -202,6 +203,15 @@ class Space {
     this.ia = this.ib = this.ic = this.id = 0
     this.hl = this.hr = this.loL = this.loR = this.dcL = this.dcR = 0
     this.master = 0
+    this.lastL = this.lastR = this.cut = 0
+  }
+  clear() {
+    this.a.fill(0); this.b.fill(0); this.c.fill(0); this.d.fill(0)
+    this.hl = this.hr = this.loL = this.loR = this.dcL = this.dcR = this.master = 0
+    // De-click the listener change without replaying the previous room.
+    this.cut = this.fade = Math.round(.003 * this.rate)
+    this.fromL = this.lastL
+    this.fromR = this.lastR
   }
   process(left, right, offset, size, tunnel, platform, outside, opening, volume, horn) {
     const { a,b,c,d } = this
@@ -232,7 +242,14 @@ class Space {
       if (horn.active) horn.step()
       left[i] = saturate((this.loL - this.dcL + horn.left) * this.master)
       right[i] = saturate((this.loR - this.dcR + horn.right) * this.master)
+      if (this.cut) {
+        const mix = ramp(0, this.fade, this.cut--)
+        left[i] = smooth(left[i], this.fromL, mix)
+        right[i] = smooth(right[i], this.fromR, mix)
+      }
     }
+    this.lastL = left[offset+size-1]
+    this.lastR = right[offset+size-1]
   }
 }
 
@@ -280,6 +297,7 @@ export class RailMixer {
     return n / 2147483648
   }
   bank({ index, pcm }) {
+    this.source = { index, pcm }
     this.samples = pcm16(pcm)
     this.ratio = index.rate / this.rate
     this.regions = index.regions
@@ -322,23 +340,36 @@ export class RailMixer {
     if (msg.type === 'dispose') {
       this.disposed = true
       this.horn.reset()
-      this.samples = null
+      this.tracks = this.samples = this.source = null
       return
     }
     if (msg.type === 'bank') { this.bank(msg); return }
-    if (msg.type === 'event') { this.event(msg); return }
+    if (msg.type === 'event') {
+      if (msg.dir) this.tracks?.[msg.dir].event(msg, this.goal.rate)
+      else if (!this.tracks) this.event(msg)
+      return
+    }
     if (msg.type === 'notch') { this.notch(msg.notch); return }
     if (msg.type === 'horn') {
       const g = this.goal
       if (!msg.held || (g?.manual && !g.paused && g.volume && this.sinceFrame <= .85)) this.horn.gate(msg.held)
       return
     }
-    if (msg.type !== 'frame') return
+    if (msg.type !== 'frame' && msg.type !== 'platform') return
+    const platform = msg.type === 'platform'
+    if (platform !== !!this.tracks || (platform && msg.at < this.goal.at)) this.changeListener(platform)
+    else if (platform && msg.at - this.goal.at > 1) this.space.clear() // Silent wait skip or interrupted context.
     const previous = this.goal
     if (msg.paused || !msg.volume || !msg.manual || previous?.camera !== msg.camera) this.horn.cancel()
     this.goal = msg
     this.time = msg.at
     this.sinceFrame = 0
+    if (platform) {
+      this.started = true
+      this.tracks[1].follow(msg.trains.find(t => t.dir === 1), msg)
+      this.tracks[-1].follow(msg.trains.find(t => t.dir === -1), msg)
+      return
+    }
     if (!previous || Math.abs(msg.position - this.position) > 8) {
       this.position = msg.position
       this.speed = msg.speed
@@ -397,7 +428,7 @@ export class RailMixer {
     const pitch = n === -9 ? .84 : n === 0 ? .94 : (n > 0 ? 1.12 : 1.01) + Math.abs(n)*.009
     this.detents[this.clickSlot].enable(this.contactRegion, level, pitch, cab ? -.25 : 0, this.lastClick, .056)
   }
-  event({ name, at, side, doors = 0 }) {
+  event({ name, at, side, doors = 0 }, rate = this.goal?.rate ?? 1) {
     const pan = side * .47, tone = this.stock[7]
     const scatter = this.random() * .027
     const door = (key, level, pitch, balance, begin, duration) =>
@@ -406,7 +437,7 @@ export class RailMixer {
       case 'close':
         this.stopDoors()
         door('chime', .6, tone, pan * .5, at, 3.30)
-        if ((this.goal?.rate ?? 1) < 4) door('chime', .52, tone, pan * .5, at+1.32, 1.98)
+        if (rate < 4) door('chime', .52, tone, pan * .5, at+1.32, 1.98)
         door('switch', .28, .91+scatter, pan, at+1.425)
         door('slide', .26, .91+scatter, pan, at+1.48, 1.9)
         door('shut', .63, .97+scatter, pan, at+3.38)
@@ -533,6 +564,10 @@ export class RailMixer {
       const v = this.detents[i]
       if (v.frames) v.mix(data, left, right, offset, size, this.liveTime, ratio, v.level, v.pitch, v.pan, .044)
     }
+    this.mixCues(left, right, offset, size, t)
+  }
+  mixCues(left, right, offset, size, t) {
+    const { samples:data, ratio, cab, outside, window } = this
     for (let i = 0; i < this.voices.length; i++) {
       const v = this.voices[i]
       if (v.frames) {
@@ -544,10 +579,10 @@ export class RailMixer {
     }
   }
 
-  traction(left, right, offset, size, dt) {
+  traction(left, right, offset, size, dt, doppler = 1) {
     const { speed, power, brake, outside, cab, opening, tunnel } = this
     const [diameter, gear, cycles, lowBand, highBand, transition, gain] = this.stock
-    const fs = this.rate, inv = 1 / fs
+    const fs = this.rate, inv = doppler / fs
     const progress = unit(speed/22)
     const moving = ramp(.2, 4, speed)
     const regeneration = unit(brake*1.2) * ramp(.9, 3, speed)
@@ -632,7 +667,39 @@ export class RailMixer {
     this.liveTime += dt
   }
 
+  changeListener(platform) {
+    this.space.clear()
+    this.horn.reset()
+    this.goal = null
+    this.relative = Infinity
+    this.doppler = this.openingStrength = 1
+    this.crossLevel = this.impact = this.ringing = this.level = this.power = this.brake = 0
+    this.lastClick = this.lastValve = -10
+    for (const v of this.voices) v.frames = 0
+    for (const v of this.detents) v.frames = 0
+    for (const v of Object.values(this.loop)) v.left = v.right = 0
+    // Each direction needs independent cue and motor state. Only one copy of
+    // the PCM data, one room and one master gain feed the output.
+    this.tracks = platform ? { 1:new PlatformTrack(this,1), '-1':new PlatformTrack(this,-1) } : null
+  }
+  platform(left, right, offset, size, dt, paused) {
+    const g = this.goal, tunnel = +g.tunnel
+    const field = this.loop, data = this.samples
+    const wind = .034 + .025 * sin(this.liveTime * .073)
+    field.platform.mix(data,left,right,offset,size,this.time,this.ratio,.47+.12*tunnel,.991,0)
+    field.vent.mix(data,left,right,offset,size,this.time,this.ratio,.096*tunnel,.88,.09)
+    field.draft.mix(data,left,right,offset,size,this.time,this.ratio,wind*(1-tunnel),.78,-.18)
+    this.tracks[1].mix(this,left,right,offset,size,dt,paused)
+    this.tracks[-1].mix(this,left,right,offset,size,dt,paused)
+    this.space.process(left,right,offset,size,tunnel,.78,1,0,this.level,this.horn)
+    this.liveTime += dt
+    if (!paused) this.time += dt * g.rate
+  }
   render(left, right, offset = 0, size = left.length - offset) {
+    if (this.tracks && size > 128) {
+      for (let i = 0; i < size; i += 128) this.render(left,right,offset+i,Math.min(size-i,128))
+      return
+    }
     left.fill(0, offset, offset + size)
     right.fill(0, offset, offset + size)
     if (this.disposed || !this.started || !this.samples) return
@@ -645,6 +712,7 @@ export class RailMixer {
     this.level = smooth(this.level, volume, 1 - Math.exp(-dt * 118))
     if (!volume && this.level < .00001) this.level = 0
     if (paused && !this.level) return
+    if (this.tracks) return this.platform(left,right,offset,size,dt,paused)
     const fast = 1 - Math.exp(-dt * 27)
     const slow = 1 - Math.exp(-dt * 7)
     this.speed = smooth(this.speed, g.speed, fast)
@@ -669,6 +737,122 @@ export class RailMixer {
     if (this.horn.active) this.horn.listen(g, this.tunnel, this.station)
     this.space.process(left, right, offset, size, this.tunnel, this.station, this.outside, this.opening, this.level, this.horn)
     if (!paused) this.time += dt * rate
+  }
+}
+
+// A platform hears the nearest part of a long moving source, while the air
+// horn stays at the leading cab. Project each onto the listener's right axis.
+function balance(x, z, facing) {
+  return .83 * (x*Math.cos(facing) - z*Math.sin(facing)) / Math.hypot(x,z,1)
+}
+function attenuation(distance) {
+  return (1 - ramp(130,240,distance)) / Math.sqrt(1 + (distance/6)**2)
+}
+class PlatformTrack extends RailMixer {
+  constructor(parent, dir) {
+    super(parent.rate, { code:parent.code, length:parent.length })
+    this.seed ^= dir < 0 ? 0x9e3779b9 : 0x53bb91fe
+    this.bank(parent.source)
+    this.l = new Float32Array(128)
+    this.r = new Float32Array(128)
+    this.outside = 1
+    this.gainL = this.gainR = this.hornL = this.hornR = 0
+    this.lowL = this.lowR = 0
+  }
+  follow(train, g) {
+    const last = this.train
+    this.train = train
+    if (last && (!train || Math.abs(train.center-last.center) > 12 || g.at - this.time > 1)) {
+      this.horn.reset()
+      this.head = undefined
+      this.gainL = this.gainR = this.lowL = this.lowR = 0
+      this.hornL = this.hornR = this.power = this.brake = 0
+      this.speed = train?.speed ?? 0
+      this.opening = train?.doors ?? 0
+      this.doppler = this.openingStrength = 1
+      for (const v of this.voices) v.frames = 0
+    }
+    if (!train) return
+    this.time = g.at
+    this.tunnel = +g.tunnel
+    if (g.paused || !g.volume) this.horn.cancel()
+    else this.horn.gate(train.horn)
+  }
+  mix(parent, left, right, offset, size, dt, paused) {
+    const t = this.train
+    if (!t) return
+    const g = parent.goal
+    const x = t.track - g.lateral
+    const velocity = t.dir * t.speed
+    const z = t.center - g.ear + velocity * Math.min(.25, parent.time - g.at)
+    const front = z + t.dir*t.half
+    const head = front * t.dir
+    // Smooth the ends of the line source so pitch and bearing are continuous
+    // when the nose or the last car reaches the listener.
+    const body = z - .5 * (Math.hypot(z+t.half,7) - Math.hypot(z-t.half,7))
+    const distance = Math.hypot(x,body,1)
+    const near = attenuation(distance)
+    const fast = 1 - Math.exp(-dt * 36)
+    const pan = balance(x,body,g.facing)
+    this.doppler = smooth(this.doppler,343 / (343 + velocity*body/distance),fast)
+    this.speed = smooth(this.speed, t.speed, fast)
+    this.power = smooth(this.power, unit(t.acceleration*1.15), fast)
+    this.brake = smooth(this.brake, unit(-t.acceleration*1.15), fast)
+    this.opening = smooth(this.opening, t.doors, fast)
+    const speed = this.speed
+    const movement = ramp(.2,4,speed)
+    const run = unit(speed/21)
+    const fastPass = ramp(5,17,speed)
+    const gust = 1 - ramp(0,12,Math.abs(Math.abs(z)-t.half))
+    const pulse = 1 + .14*sin(head / this.length)
+    // Each axle passes the listener once. Walking alongside a parked train
+    // must never trigger rail impacts.
+    if (speed > 1 && head > this.head && head < this.head + 6) {
+      for (let i=0; i<4; i++) {
+        const axle = this.length*.5 - this.axles[i]
+        const n = Math.floor((head-axle)/this.length)
+        if (n < 0 || n*this.length + axle >= 2*t.half || n === Math.floor((this.head-axle)/this.length)) continue
+        this.play(i%2 ? 'seam2' : 'seam1',.27*Math.sqrt(run/g.rate),.87+.27*run+.055*this.random(),0,parent.time)
+      }
+    }
+    this.head = head
+    const l = this.l, r = this.r, f = this.loop, data = this.samples
+    const at = parent.time, ratio = this.ratio * this.doppler
+    l.fill(0); r.fill(0)
+    f.vent.mix(data,l,r,0,size,at,ratio,.096+.11*this.opening,1,0)
+    f.roll.mix(data,l,r,0,size,at,ratio,movement*(.26-.11*run),.71+.5*run,0)
+    f.rail.mix(data,l,r,0,size,at,ratio,movement*(.12+.28*run)*pulse,.68+.49*run,0)
+    f.roar.mix(data,l,r,0,size,at,ratio,fastPass*(.11+.17*this.tunnel),.92+.12*run,0)
+    f.draft.mix(data,l,r,0,size,at,ratio,run*(.19+.25*fastPass+.38*gust),.79+.37*run,0)
+    f.pass.mix(data,l,r,0,size,at,ratio,fastPass*(t.through ? .75 : .48)*pulse,.87+.17*run,0)
+    const braking = this.brake * ramp(.12,1,speed) * (1-ramp(2,8,speed))
+    f.friction.mix(data,l,r,0,size,at,ratio,.32*braking,.81+.22*run,0)
+    this.mixCues(l,r,0,size,at)
+    this.traction(l,r,0,size,dt,this.doppler)
+    const horn = this.horn
+    if (paused) horn.cancel()
+    const headDistance = Math.hypot(x,front,1)
+    const hornPan = balance(x,front,g.facing)
+    horn.doppler = smooth(horn.doppler,343 / (343 + velocity*front/headDistance),fast)
+    horn.gain = .13
+    horn.filter = 1 - Math.exp(-TAU * (1250+4600*attenuation(headDistance)) / this.rate)
+    horn.wet = horn.feedback = 0 // Reflections come from the shared station.
+    // The horn is sounded before reaching the near end of the platform.
+    // Let it carry to the opposite end even for a ten-car formation.
+    const direct = .82 * near
+    const signal = (1-ramp(230,360,headDistance)) / Math.sqrt(1+(headDistance/18)**1.35)
+    const dl = fast*(direct*Math.sqrt(1-pan)-this.gainL)/size
+    const dr = fast*(direct*Math.sqrt(1+pan)-this.gainR)/size
+    const hl = fast*(signal*Math.sqrt(1-hornPan)-this.hornL)/size
+    const hr = fast*(signal*Math.sqrt(1+hornPan)-this.hornR)/size
+    const filter = 1 - Math.exp(-TAU*(930 + 10800*near)/this.rate)
+    for (let i=0; i<size; i++) {
+      if (horn.active) horn.step()
+      this.lowL += filter*(l[i]-this.lowL)
+      this.lowR += filter*(r[i]-this.lowR)
+      left[offset+i] += this.lowL*(this.gainL+=dl) + horn.left*(this.hornL+=hl)
+      right[offset+i] += this.lowR*(this.gainR+=dr) + horn.right*(this.hornR+=hr)
+    }
   }
 }
 

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {Batch,HALF,PI,tint,random,type ProfilePoint} from './geometry.ts'
 import {type Course,type Platform} from '../course.ts'
+import {furnitureBays,type Fixture} from '../walking.ts'
 import {gapAt,gateOfTunnel,proportions} from './way.ts'
 import {type Network,clamp} from '../lines.ts'
 import type {Surfaces} from './materials.ts'
@@ -62,8 +63,11 @@ export class Station {
   private readonly seed:number
   private readonly group:T.Group
   private last=0
+  private lastOpposite=0
+  private opposite?:[Batch,Batch,Batch]
+  readonly fixtures?:Fixture[]
   private jobs:(()=>void)[]=[]
-  constructor(c:Course,kit:Surfaces,st:Platform,net:Network,scene:T.Scene,renderer?:T.WebGLRenderer,run?:BoardService){
+  constructor(c:Course,kit:Surfaces,st:Platform,net:Network,scene:T.Scene,renderer?:T.WebGLRenderer,run?:BoardService,walkable=false,otherNumber?:string){
     this.st=st;this.c=c;this.t=c.line.train
     this.a=st.d-st.half;this.z=st.d+st.half
     this.side=st.side
@@ -84,6 +88,10 @@ export class Station {
     this.batch=new Batch(c,kit,'Station / '+st.stop.name)
     this.slideA=new Batch(c,kit,'Screen doors A');this.slideB=new Batch(c,kit,'Screen doors B')
     this.steps=new Batch(c,kit,'Gap fillers')
+    if(walkable){
+      this.fixtures=[]
+      if(!this.stacked)this.opposite=[new Batch(c,kit,'Opposite A'),new Batch(c,kit,'Opposite B'),new Batch(c,kit,'Opposite plates')]
+    }
     // Stations can switch from porcelain to glazed tile. Decode the three
     // PBR channels on separate frames instead of making the first platform
     // draw upload them along with all the new vertex buffers.
@@ -97,7 +105,7 @@ export class Station {
       for(const key of decorative)this.jobs.push(()=>renderer.initTexture(kit.material(key).map!))
     }
     const sheets:(()=>string)[]=[]
-    this.labels=signs(kit,c,st,net,sheets,run)
+    this.labels=signs(kit,c,st,net,sheets,run,walkable,otherNumber)
     this.group=new T.Group()
     this.group.name=st.stop.name
     // Canvas text, texture transfer and modelling run in separate frames,
@@ -109,7 +117,7 @@ export class Station {
     }
     this.jobs.push(()=>this.platform(),()=>this.platformDoors(),()=>this.furniture(),
       ()=>this.canopy(),()=>this.ends())
-    for(const b of [this.batch,this.slideA,this.slideB,this.steps])
+    for(const b of [this.batch,this.slideA,this.slideB,this.steps,...this.opposite??[]])
       this.jobs.push(()=>this.group.add(b.finish().group))
     this.jobs.push(()=>scene.add(this.group))
     if(!renderer)this.prepare(true)
@@ -246,6 +254,11 @@ export class Station {
           const pos=side*(sill+.745)
           this.steps.box('steel',d,pos,f-.014,t.doorWidth+.14,.035,.46,0xb7b6af,side*HALF)
           this.steps.box('paint',d,pos-side*.204,f+.007,t.doorWidth+.136,.012,.044,0xf8bb43,side*HALF)
+          const other=this.opposite?.[2]
+          if(other){
+            other.box('steel',d,gap-pos,f-.014,t.doorWidth+.14,.035,.46,0xb7b6af,-side*HALF)
+            other.box('paint',d,gap-pos+side*.204,f+.007,t.doorWidth+.136,.012,.044,0xf8bb43,-side*HALF)
+          }
         }
       }
     }
@@ -279,7 +292,7 @@ export class Station {
         panel(cursor,d-width*.5)
         cursor=d+width*.5
         for(const o of [-1,1]){
-          const leaf=animated?(o<0?this.slideA:this.slideB):b
+          const leaf=animated?(o<0?this.slideA:this.slideB):this.opposite?.[o<0?0:1]??b
           const center=d+o*width*.25
           const xx=x+s*.086
           const span=width*.5-.017
@@ -311,14 +324,17 @@ export class Station {
     const height=y-f
     const start=st.d-count*6.2
     const stairs=st.d-9.5
+    const stairX=s>0?center:this.wall+1.26
+    const fittings=furnitureBays(count)
     for(let i=0;i<count*2+1;i++){
       const d=start+i*6.2
       const nearStair=d>stairs-1.5&&d<stairs+10.4
       const far=s<0?gap-column:gap-e-2.5
       for(const x of this.stacked?[column]:[column,far]){
         if(s>0&&Math.abs(x-column)<1&&x!==column)continue
-        if(s>0&&nearStair&&Math.abs(x-center)<1.25)continue
         const radius=tochomae?.39:.274+(theme===3?.07:0)
+        if(nearStair&&Math.abs(x-stairX)<(s>0?1.19:.94)+radius+.11)continue
+        this.fixtures?.push({kind:'post',x,d:d-st.d,width:radius+.105,depth:radius+.066,round})
         const paint=st.stop.code==='E23'?0x2c2b30:this.luxury?0xc1bab1:this.historic?0x963d2b:tiles
         const delta=x===column?-s:s
         const pole=(h:number,thick:number,extra:number,mat:string,color:number)=>{
@@ -368,22 +384,23 @@ export class Station {
           b.box('red',d,x-delta*(radius+.04),f+1.14,.12,.48,.23,tint(0x881816,.4))
         }
       }
-      if(nearStair)continue
-      if(i%3===1&&i<count*2-1)this.bench(d+3.1,column+s*.22,s)
-      if(i%5===0&&i<count*2-1)this.vending(d+2.06,s>0?center+.07:this.wall+.44,s)
-      if(i%4===2&&i<count*2-1){
+      if(fittings[i]==='bench')this.bench(d+3.1,column+s*.22,s)
+      if(fittings[i]==='machine')this.vending(d+2.06,s>0?center+.07:this.wall+.44,s)
+      if(fittings[i]==='map'){
         const x=column+s*.24
+        this.fixtures?.push({kind:'map',x,d:d-st.d+3.1,width:.085,depth:2.09})
         b.box('paint',d+3.1,x,f+1.49,.132,1.12,4.15,0x3b4248)
         b.face(this.labels.map,d+3.1,x-s*.075,f+1.49,4,1,-s*HALF)
         for(const o of [-1,1])b.box('steel',d+3.1+o*1.7,x,f+.52,.085,1.04,.085,0x636a70)
       }
     }
-    this.stairs(stairs,s>0?center:this.wall+1.26)
+    this.stairs(stairs,stairX)
   }
   private stairs(d:number,x:number){
     const {batch:b,floor:f,y}=this
     const count=Math.ceil((y-f)/.157)
     const width=this.side>0?2.14:1.64
+    this.fixtures?.push({kind:'stairs',x,d:d-this.st.d+count*.146,width:width/2+.12,depth:count*.153+.05})
     for(let j=0;j<count;j++){
       const h=(j+1)*.157
       b.box('base',d+j*.292,x,f+h/2,width,h,.294,0xaaa49c)
@@ -401,6 +418,7 @@ export class Station {
   }
   private bench(d:number,x:number,s:number){
     const {batch:b,floor:f}=this
+    this.fixtures?.push({kind:'bench',x,d:d-this.st.d,width:.274,depth:1.255})
     for(let j=0;j<5;j++){
       const dz=d+(j-2)*.485
       b.box('paint',dz,x,f+.432,.446,.095,.45,this.historic?0x975138:0x737f88)
@@ -416,6 +434,7 @@ export class Station {
   }
   private vending(d:number,x:number,s:number){
     const {batch:b,floor:f}=this
+    this.fixtures?.push({kind:'machine',x,d:d-this.st.d,width:.414,depth:.6})
     const front=x-s*.384
     b.box('paint',d,x,f+.939,.73,1.86,1.15,0xf1efe9)
     b.box('rubber',d,x,f+.091,.736,.16,1.17,0x292f34)
@@ -520,6 +539,20 @@ export class Station {
         b.face(this.labels.led,d+2.242,x,h,2.37,.593,PI)
         for(const off of [-.72,.72])b.box('steel',d+2.15,x+off,(y+h)/2,.038,y-h,.038,0x8c9194)
       }
+      // The other edge of the island has its own destination and warning
+      // display. Reuse the longitudinal bays between the same pairs of pillars.
+      const {oppositePlatform,oppositeLed}=this.labels
+      if(oppositePlatform&&oppositeLed){
+        const otherX=gap-e-1.49
+        const board=(at:number,key:string,width:number,height:number)=>{
+          b.box('rubber',at,otherX,h,width,height,.16,0x222932)
+          b.face(key,at-.09,otherX,h,width-.09,height-.078,0)
+          b.face(key,at+.09,otherX,h,width-.09,height-.078,PI)
+          for(const off of [-.72,.72])b.box('steel',at,otherX+off,(y+h)/2,.038,y-h,.038,0x737980)
+        }
+        board(d,oppositePlatform,2.54,.578)
+        if(j%3===0)board(d+2.15,oppositeLed,2.45,.657)
+      }
       if(this.historic){
         b.pole('lamp',d+1.8,x+s*.69,3.91,.169,.52,0xff5621)
         for(const t of [-1,1])b.pole('base',d+1.8,x+s*.69,3.91+t*.28,.14,.067,0x302623)
@@ -566,16 +599,26 @@ export class Station {
       b.box('light',d,0,.01,.96,.008,.087,0xffbd36)
     }
   }
-  update(open:number){
+  update(open:number,other=0){
+    if(this.opposite&&other!==this.lastOpposite){
+      const span=other*Math.max(.93,this.t.doorWidth*.5+.17)
+      this.opposite[0].slide(-span);this.opposite[1].slide(span)
+      this.opposite[2].slide(Math.min(other*4,1)*.49)
+      this.lastOpposite=other
+    }
     if(open===this.last)return
     const distance=open*Math.max(.93,this.t.doorWidth*.5+.17)
     this.slideA.slide(-distance);this.slideB.slide(distance)
     this.steps.slide(Math.min(open*4,1)*.49)
     this.last=open
   }
-  dispose(){
+  dispose(reuseSigns=false){
     this.jobs.length=0
-    this.group.removeFromParent();this.labels.dispose()
+    this.group.removeFromParent()
+    // A walkable replacement at the exact same station takes ownership
+    // of the existing name, map, direction and column textures.
+    if(!reuseSigns)this.labels.dispose()
     this.batch.dispose();this.slideA.dispose();this.slideB.dispose();this.steps.dispose()
+    this.opposite?.forEach(b=>b.dispose())
   }
 }

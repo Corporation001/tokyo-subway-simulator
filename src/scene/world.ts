@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {type Course} from '../course.ts'
+import type {Course,Platform} from '../course.ts'
 import type {CameraType} from '../game.ts'
 import {clamp, mix, smoothstep, type Network, type Vehicle} from '../lines.ts'
 import type {Simulation} from '../simulation.ts'
@@ -17,6 +17,9 @@ import {ResolutionPolicy} from './adaptive.ts'
 import {Skyline} from './cityscape.ts'
 import {Traffic} from './traffic.ts'
 import {Rivers} from './rivers.ts'
+import type {PlatformView} from './platform-view.ts'
+import type {Boarding} from '../platform.ts'
+import {cabinStep,closestDoor} from '../walking.ts'
 
 const worldUp=new T.Vector3(0,1,0)
 const len=60
@@ -42,6 +45,8 @@ export class RailWorld {
   private city:Skyline
   private rivers:Rivers
   traffic?:Traffic
+  platform?:PlatformView
+  animatedStation?:Platform
   private snapshot?:{vehicles:Vehicle[],now:number}
   car=0
   sitting=false
@@ -75,11 +80,12 @@ export class RailWorld {
   private canvas:HTMLCanvasElement
   private offset=0
   private seat=0
+  private crossing?:{origin:T.Vector3;since?:number}
   private signal=new AbortController()
   onDrag:()=>void=()=>{}
-  constructor(canvas:HTMLCanvasElement,sim:Simulation,net:Network,mode:CameraType,feed?:{vehicles:Vehicle[],now:number}){
+  constructor(canvas:HTMLCanvasElement,sim:Simulation,net:Network,mode:CameraType,feed?:{vehicles:Vehicle[],now:number},renderer?:T.WebGLRenderer){
     this.canvas=canvas;this.snapshot=feed
-    this.renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance',antialias:false,alpha:false,stencil:false})
+    this.renderer=renderer??new T.WebGLRenderer({canvas,powerPreference:'high-performance',antialias:false,alpha:false,stencil:false})
     this.renderer.info.autoReset=false
     this.renderer.shadowMap.enabled=prefs.quality!=='low'
     this.renderer.shadowMap.type=T.PCFShadowMap
@@ -260,7 +266,7 @@ export class RailWorld {
     this.render()
   }
   gripStops(x:number,y:number){
-    if(!this.loaded||this.mode!=='cab'||prefs.mascon!=='slider')return
+    if(!this.loaded||this.platform||this.mode!=='cab'||prefs.mascon!=='slider')return
     const {left,top,width,height}=this.canvas.getBoundingClientRect()
     const hit=new T.Vector2((x-left)*2/width-1,1-(y-top)*2/height)
     return this.train.gripStops(this.camera,hit)?.map(v=>top+(1-v)*height/2)
@@ -288,11 +294,12 @@ export class RailWorld {
       }
       this.onDrag()
     },{signal})
-    for(const k of ['pointerup','pointercancel'] as const)c.addEventListener(k,e=>pointers.delete(e.pointerId),{signal})
+    for(const k of ['pointerup','pointercancel','lostpointercapture'] as const)c.addEventListener(k,e=>pointers.delete(e.pointerId),{signal})
     c.addEventListener('wheel',e=>{e.preventDefault();this.fov=clamp(this.fov+e.deltaY*.029,-29,22);this.onDrag()},{signal,passive:false})
     c.addEventListener('dblclick',()=>{this.reset();this.onDrag()},{signal})
   }
   look(dx:number,dy:number){
+    if(this.platform){this.platform.look(dx,dy);return}
     this.rot.x+=dx*.00435;this.rot.y=clamp(this.rot.y+dy*.0038,-1.18,1.18)
     if(this.mode==='cab'||this.mode==='front')this.rot.x=clamp(this.rot.x,-1.46,1.46)
   }
@@ -311,14 +318,86 @@ export class RailWorld {
       if(o instanceof T.Mesh){o.castShadow=!o.material.transparent;o.receiveShadow=true}
     })
   }
-  walk(forward:number,across:number){
+  private get origin(){
+    const t=this.train
+    return this.mode==='window'?{x:.12*this.aimSide,z:t.doors.at(-1)!-.08}:t.passenger
+  }
+  private get passengerYaw(){return this.rot.x-(this.mode==='window'?this.aimSide*1.32:0)}
+  get nearestDoor(){
+    const spec=this.course.line.train
+    const car=this.riding?this.car:0
+    const d=(spec.count*.5-car-.5)*spec.length-(this.riding?this.origin.z+this.offset:spec.doors.at(-1)!)
+    return closestDoor(spec,d)
+  }
+  walk(forward:number,across:number):Boarding|undefined{
+    if(this.platform)return this.platform.walk(forward,across)
     if(!this.riding||this.sitting)return
-    const len=this.train.length
-    const yaw=this.rot.x-(this.mode==='window'?this.aimSide*1.32:0)
-    this.offset=clamp(this.offset+forward*Math.cos(yaw)-across*Math.sin(yaw),-len*.68,len*.07)
-    this.seat=clamp(this.seat+across*Math.cos(yaw)+forward*Math.sin(yaw),-.56,.58)
+    const {x,z}=this.origin,yaw=this.passengerYaw,cs=Math.cos(yaw),sn=Math.sin(yaw)
+    const pos={d:-z-this.offset,x:x+this.seat}
+    const s=this.sim
+    const exit=cabinStep(this.course.line.train,this.car,pos,forward*cs+across*sn,across*cs-forward*sn,
+      s.canAlight?s.current.side:0)
+    this.offset=-pos.d-z;this.seat=pos.x-x
+    return exit
+  }
+  enterPlatform(view:PlatformView,walking=false){
+    if(this.loaded&&view.timetable.far)this.traffic?.alignAt(view.st.d,view.timetable.far)
+    if(walking){
+      view.facing=-this.passengerYaw;view.pitch=this.rot.y-.085
+      this.crossThreshold()
+    }
+    this.platform=view;this.fov=0
+    const existing=this.stations.get(view.st.index)
+    if(existing&&!existing.fixtures){
+      existing.dispose(true);this.stations.delete(view.st.index)
+      this.core=-999
+    }
+    if(this.loaded)this.render()
+  }
+  board(sim:Simulation,seat:Boarding){
+    const platform=this.platform
+    if(platform){
+      this.traffic?.resumeAt(platform.st.d,platform.timetable.far)
+      this.platform=undefined
+      this.nextPreparation=0
+      const previous=this.sim
+      this.sim=sim
+      // The active consist already carries this destination and stop list.
+      // Retire only stations whose service boards would be wrong.
+      for(const [key,station] of this.stations){
+        const st=station.st
+        if(st.index<=sim.current.index)continue
+        if(previous.final===sim.final&&previous.service===sim.service&&
+          previous.calls.includes(st)===sim.calls.includes(st))continue
+        station.dispose();this.stations.delete(key);this.core=-999
+      }
+      for(const car of this.train.cars)car.visible=true
+      for(const shadow of this.contacts)shadow.visible=true
+    }
+    this.car=sim.mode==='drive'?0:seat.car
+    if(seat.walk&&platform)this.crossThreshold()
+    this.switchTo(sim.mode==='drive'?'cab':'passenger')
+    if(sim.mode==='ride'){
+      this.passengerChoice(this.car,false)
+      this.offset=this.train.doors[seat.door]-this.origin.z
+      // A vestibule at the leading end faces back along the saloon.
+      if(this.train.doors[seat.door]<0)this.rot.x=Math.PI
+      if(seat.walk){
+        this.seat=sim.current.side*(this.train.width*.5-.31)-this.origin.x
+        this.rot.x=platform?-platform.facing:sim.current.side*Math.PI*.5
+        this.rot.y=(platform?.pitch??-.08)+.089
+      }
+    }
+    this.render()
+  }
+  private crossThreshold(){
+    // Interpolate only the short, aligned step over the sill. A button
+    // selection can be many cars away and must never pass through a wall.
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      this.crossing={origin:this.camera.position.clone()}
   }
   reset(){
+    if(this.platform)this.platform.lookAtTrack()
     this.fov=0;this.rot={x:0,y:0};this.offset=0;this.seat=0
   }
   resize(w?:number,h?:number){
@@ -367,10 +446,10 @@ export class RailWorld {
     this.resize()
   }
   private placeTrack(){
-    const c=this.course,d=this.sim.position,key=Math.floor(d/len)
+    const c=this.course,d=this.platform?.st.d??this.sim.position,key=Math.floor(d/len)
     if(key!==this.core){
       this.core=key
-      const back=Math.ceil((c.halfTrain+105)/len),front=Math.ceil((c.halfTrain+330)/len)
+      const back=Math.ceil((c.halfTrain+(this.platform?345:105))/len),front=Math.ceil((c.halfTrain+330)/len)
       for(const [i,b] of this.track)if(i<key-back||i>key+front){b.dispose();this.track.delete(i)}
       for(let i=key-back;i<=key+front;i++){
         if(!this.track.has(i)){
@@ -382,14 +461,16 @@ export class RailWorld {
       for(const s of c.stations)if(s.d>=d-290&&s.d<d+680&&!this.stations.has(s.index)){
         const run=s.index>=this.sim.calls[0].index&&s.index<=this.sim.final.index?
           {type:this.sim.service,destination:this.sim.final.stop,pass:!this.sim.calls.includes(s)}:undefined
-        const station=new Station(c,this.kit,s,this.net,this.scene,this.renderer,run)
+        const walkable=s===this.platform?.st||s===this.animatedStation
+        const station=new Station(c,this.kit,s,this.net,this.scene,this.renderer,run,walkable,this.platform?.otherNumber)
         this.stations.set(s.index,station)
       }
     }
   }
   private advance(){
     this.placeTrack()
-    const d=this.sim.position
+    const platform=this.platform
+    const d=platform?.st.d??this.sim.position
     let budget=this.sim.elapsed>=this.nextPreparation
     for(const s of this.stations.values()){
       if(s.pending){
@@ -402,12 +483,22 @@ export class RailWorld {
           budget=false
         }
       }
-      if(!s.pending)s.update(s.st.index===this.sim.current.index?this.sim.doors:0)
+      if(s.pending)continue
+      if(platform&&s.st===platform.st){
+        platform.attach(s,this.camera.aspect)
+        const {near,far}=platform.timetable
+        s.update(near.doors,far?.doors)
+      }else s.update(!platform&&s.st.index===this.sim.current.index?this.sim.doors:0,
+        s.fixtures?this.traffic?.screenDoors(s.st.index):0)
     }
     this.city.update(d,this.day)
-    this.rivers.update(d,this.sim.elapsed,this.day)
+    this.rivers.update(d,this.sim.elapsed+(platform?.timetable.elapsed??0),this.day)
   }
   private locate(){
+    if(this.platform){
+      this.eyeDistance=this.platform.render(this.camera,this.fov,this.train,this.contacts,this.traffic)
+      return
+    }
     const sim=this.sim,c=this.course,d=sim.position,t=this.train
     const front=d+c.halfTrain
     const moving=Math.min(1,sim.speed*.12),time=sim.elapsed
@@ -452,7 +543,7 @@ export class RailWorld {
         }
       }
       if(mode==='window'){this.point.set(.12*this.aimSide,t.floor+1.4,t.doors.at(-1)!-.08);yaw=-this.aimSide*1.32;pitch=-.04}
-      if(this.riding){this.point.z=clamp(this.point.z+this.offset,-t.length/2+2.9,t.length/2-(this.car===t.cars.length-1?2.92:1));this.point.x+=this.seat}
+      if(this.riding&&!this.sitting){this.point.z+=this.offset;this.point.x+=this.seat}
       this.eyeDistance=front-(this.listenerCar+.5)*t.length-this.point.z
       camera.position.copy(this.point).applyQuaternion(a.quaternion).add(a.position)
       camera.quaternion.copy(a.quaternion)
@@ -461,7 +552,8 @@ export class RailWorld {
     }
   }
   private lights(probes=true){
-    const sim=this.sim,c=this.course,head=sim.position+c.halfTrain
+    const c=this.course,platform=this.platform
+    const head=(platform?platform.st.d+platform.timetable.near.position:this.sim.position)+c.halfTrain
     const camd=this.eyeDistance
     const s=c.nearest(camd),pt=c.frame(camd)
     const underground=c.tunnel(camd)
@@ -498,6 +590,7 @@ export class RailWorld {
     luminaire(this.fill,head+.53,head+12,1.37,.67)
     this.lamp.intensity=mix(132-74*station,nightTime?124:8,outside)
     this.fill.intensity=mix(63-26*station,nightTime?51:4,outside)
+    if(platform&&!platform.timetable.near.visible)this.lamp.intensity=this.fill.intensity=0
     // Recycle a fitting only where its falloff is zero on BOTH ends.
     const m=Math.floor((camd-1.25)/7.5)
     for(let i=0;i<this.dots.length;i++){
@@ -562,12 +655,20 @@ export class RailWorld {
   render(now=performance.now()){
     if(!this.loaded||this.closed)return
     if(prefs.quality==='auto'&&this.resolution.sample(now))this.resize()
-    this.advance();this.locate();this.lights()
-    this.traffic?.update(this.sim.position,this.sim.elapsed)
+    this.advance();this.locate()
+    if(this.crossing){
+      const transition=this.crossing
+      transition.since??=now
+      const t=(now-transition.since)/430
+      if(t>=1||this.camera.position.distanceToSquared(transition.origin)>2.56)this.crossing=undefined
+      else this.camera.position.lerp(transition.origin,1-smoothstep(0,1,t))
+    }
+    this.lights()
+    if(!this.platform)this.traffic?.update(this.sim.position,this.sim.elapsed)
     this.film.render(this.scene,this.camera)
 
   }
-  dispose(){
+  dispose(keepRenderer=false){
     if(this.closed)return
     this.closed=true;this.signal.abort()
     for(const b of this.track.values())b.dispose()
@@ -576,8 +677,15 @@ export class RailWorld {
     this.city.dispose();this.rivers.dispose();this.traffic?.dispose();this.train?.dispose();this.env?.dispose();this.pmrem?.dispose()
     this.direct.shadow.dispose();this.lamp.shadow.dispose()
     this.localEnv?.dispose();this.shadowPlane.dispose()
-    this.kit.dispose();this.film.dispose();this.renderer.dispose()
-    this.renderer.forceContextLoss()
+    this.kit.dispose();this.film.dispose()
+    if(keepRenderer){
+      this.renderer.setRenderTarget(null)
+      this.renderer.renderLists.dispose()
+      this.renderer.info.reset()
+    }else{
+      this.renderer.dispose()
+      this.renderer.forceContextLoss()
+    }
     this.scene.clear()
   }
 }

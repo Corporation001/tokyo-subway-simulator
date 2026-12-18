@@ -1,4 +1,19 @@
 /* Keep link tools in the existing action row, including the landscape card. */
+.journey-options{display:flex;align-items:stretch;gap:8px}
+.journey-options .journey-source{min-width:0;flex:1}
+.journey-options .run-choice span{display:none}
+.journey-options .run-choice .ico:last-child{margin-left:auto}
+.journey-options [data-do=platform]{
+  display:flex;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:630;
+  color:#a6defb;background:#477c9e25;padding-inline:9px;border:1px solid #7fb6dc38;border-radius:9px;white-space:nowrap
+}
+.journey-options [data-do=platform]:hover{color:white;background:#375574}
+@media(max-width:380px),(max-height:524px){
+  .journey-options{gap:4px}
+  .journey-options [data-do=platform]{font-size:11px;padding-inline:5px;gap:2px}
+  .journey-options .journey-source:not(.run-choice) b{font-size:10px}
+  .journey-options .journey-source:not(.run-choice) .ico{display:none}
+}
 .actions:has(.trip-links){gap:7px}
 .actions .btn:is([data-do=drive],[data-do=ride]){padding-inline:4px;gap:5px}
 .trip-links,.share-actions,.share-actions button{display:flex;align-items:center;justify-content:center}

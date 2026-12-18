@@ -8,6 +8,15 @@ Drive or ride Tokyo's 13 subway lines and the Hōnanchō branch in a browser. Pi
 
 This is an unofficial personal project built with Codex, TypeScript, Three.js and Web Audio. Track paths follow geographic data for each direction. Station interiors, rolling stock, signals, sound and gradients are approximations. For actual travel, consult the operators.
 
+## Travel by platform in v1.3.0
+
+Choose an origin and direction on the map, then select **Wait on platform**. You can also step off a train after it stops and the doors open. Walk through an open doorway while standing, tap **Get off**, or press **E**.
+
+- Drag to look around. Use the touch pad or WASD to walk. R faces the tracks. B sits down or stands up near a bench.
+- Watch the next train arrive or use T for 1×, 2× and 4× speed. N skips the wait. Platform services run on a simulated timetable. Try a [Rapid passing Minami-sunamachi](https://tokyo-subway-sim-13r.virtualreality602693.chatgpt.site/?line=FK&from=14&dir=1&lang=en&mode=platform) or an [Express passing Shinjuku-sanchome](https://tokyo-subway-sim-13r.virtualreality602693.chatgpt.site/?line=YS&from=1&dir=-1&lang=en&mode=platform).
+- When the doors open, choose **Ride** or press E to board. Choose **Drive** or press C to take the controls. Only legs you complete on board count towards your trip history.
+- Walk across an island platform or press X. Use **Transfer** or L for stairs and connecting lines. G pauses the platform while you check the map or change languages. Choose **Platform** in the sharing dialog to send a link to your starting platform.
+
 ## Launch from your home screen in v1.2.4
 
 On iPhone, open the game in Safari, tap **Share** and choose **Add to Home Screen**. Turn on **Open as Web App** if you see it. On Android and desktop, use the install option in a supported browser.

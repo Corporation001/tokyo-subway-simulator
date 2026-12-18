@@ -264,6 +264,15 @@ export function help(){
       'You are playing in an app window without an address bar. An internet connection is required.'):tr(
       'iPhoneはSafariの共有メニューで「ホーム画面に追加」を選び、「Webアプリとして開く」があればオンにします。AndroidやPCではブラウザの「アプリをインストール」から追加できます。プレイには通信が必要です。',
       'On iPhone, use Share in Safari, then Add to Home Screen. Turn on Open as Web App if shown. On Android or desktop, choose Install app in a supported browser. An internet connection is required.')}</p>
+    <h3>${tr('駅ホームと乗換','Platforms & transfers')}</h3><p>${tr(
+      '地図で「ホームで待つ」を選ぶか、停車して扉が開いたら「降りる」または E。立っているときは移動パッドや WASD で歩き、ドラッグで周りを見ます。開いた扉を歩いて通ると乗り降りできます。',
+      'Choose Wait on platform on the map, or tap Get off or press E while the train doors are open. Drag to look around. Use the pad or WASD while standing and walk through an open door to board or leave.')}</p>
+    <p>${tr(
+      'ホームの列車はゲーム内ダイヤです。T で時間倍率、N で待ち時間を進め、R で線路を向きます。停車・開扉後は E で乗車、C で運転。通過列車には乗れません。ベンチの近くでは B で座る・立つを切り替えます。',
+      'Platform services are simulated. T changes the speed, N skips the wait and R faces the tracks. Once the doors open, E boards and C takes the controls. Nonstop trains cannot be boarded. Press B near a bench to sit or stand.')}</p>
+    <p>${tr(
+      '島式ホームでは反対側まで歩くか X で移動。駅名や「乗換」を押すか L で、階段からの方面変更や接続路線を選びます。G で地図を開いている間はホームの時間も止まります。',
+      'Walk across an island platform or press X. Tap the station name or Transfer, or press L, to change direction via the stairs or move to a connecting line. G pauses the platform while you check the map.')}</p>
     <h3>${tr('出発する','Plan a trip')}</h3><p>${tr(
       '路線や地図上の駅を選び、出発駅と行き先を設定します。動いている列車は地図の矢印か「列車一覧」から選べます。乗り込んだ後の走行はシミュレーションです。',
       'Choose a line or a station on the map, then set your starting station and direction. To board a train already in service, select an arrow on the map or open the Train list. Once you board, the simulator takes over.')}</p>

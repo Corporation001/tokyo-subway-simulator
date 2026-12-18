@@ -1,0 +1,49 @@
+#state-pill #alight{
+  display:flex;align-items:center;justify-content:center;gap:5px;color:#101720;background:#ffb842;
+  border-radius:20px;padding:7px 12px;font-size:13px;font-weight:670;min-height:34px;white-space:nowrap
+}
+#alight kbd{color:#422b0c;border:1px solid #85571c70;padding:0 4px;font-size:10px}
+#heads-up #state-pill:has(#alight:not([hidden])){padding:0 0 0 11px;gap:7px}
+#alight:hover{filter:brightness(1.1)}
+.restart-actions{display:flex;gap:7px}
+.pause-title [data-act=terminal-walk]{margin-left:auto;flex:none;background:#26394d}
+#game .restart-actions .btn{margin-top:10px}
+#game .restart-actions .btn:only-child{flex:1}
+#game .restart-actions .btn:not(:only-child){flex:1.5;min-width:0;padding-inline:4px}
+#game .restart-actions [data-act=alight]:not(:only-child){flex:1;color:#ffc76b}
+#walk-pad{
+  position:absolute;display:none;align-items:center;justify-content:center;left:var(--pad);bottom:calc(var(--pad) + 165px);
+  width:84px;aspect-ratio:1;touch-action:none;pointer-events:auto;border:1px solid #dbe8ff58;
+  background:#0a141f78;border-radius:50%;box-shadow:inset 0 0 0 6px #101c2838;cursor:grab;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+}
+#walk-pad i{
+  display:grid;place-items:center;background:#182737ec;color:#d6e9f9;width:44%;aspect-ratio:1;border-radius:50%;
+  border:1px solid #cdecff85;transform:translate(var(--stick-x,0px),var(--stick-y,0px));pointer-events:none
+}
+#walk-pad.held{border-color:#ffc45e;cursor:grabbing;background:#0b131dd6}
+#walk-pad.held i{background:#ffb039;color:#111b29;border-color:#ffd796}
+#game[data-touch=true][data-walk=true] #walk-pad{display:flex}
+#game[data-mode=platform] #walk-pad{bottom:var(--pad)}
+@container controls (max-width:1000px) or (max-height:600px){
+  #heads-up #state-pill:has(#alight:not([hidden])){padding:0}
+  #state-pill:has(#alight:not([hidden])) :is(span,i),#alight kbd{display:none}
+  #state-pill #alight{font-size:12px;padding:5px 11px;min-height:30px}
+}
+@container controls (orientation:portrait) and (max-width:665px){
+  #walk-pad{width:clamp(62px,20cqw,86px);bottom:calc(var(--pad) + 178px)}
+  #game[data-mode=drive] #walk-pad{bottom:calc(var(--pad) + 220px)}
+}
+@container controls (orientation:landscape) and (max-height:480px){
+  #walk-pad{width:clamp(58px,20cqh,82px);bottom:calc(var(--pad) + 91px)}
+}
+@container controls (orientation:portrait) and (max-height:575px){
+  #walk-pad{width:57px;bottom:calc(var(--pad) + 174px)}
+  #game[data-mode=drive] #walk-pad{bottom:calc(var(--pad) + 212px)}
+}
+@container pause (max-height:620px) and (min-width:460px){
+  #game .restart-actions .btn{margin-top:7px}
+}
+@container pause (max-width:365px){
+  #game .restart-actions .btn:not(:only-child){font-size:12px;gap:4px}
+}

@@ -125,23 +125,31 @@ function carriageAds(ctx:Ctx,texture:CanvasTexture){
 }
 function* decals(spec:TrainSpec,destination:string,service:string,stops:readonly StopLabel[],run:RunLabels|undefined,code:string) {
   const {ctx:c,texture}=sheet(2048,3328,run?.lowDetail?.5:1)
-  const st=stops.find(s=>s.name===destination)
   const line=linePalette[spec.code], route=displayLine(code), name=route.name
-  draw(c,A.destination,'#070b11',(w,h)=>{
-    const old=spec.code==='S'
-    if(run?.type&&!['各駅停車','普通','種別不明'].includes(run.type)){
-      block(c,11,14,173,164,'#a22d16',7)
-      text(c,displayText(run.type),98,74,61,'#fff9ef',790,163)
-      text(c,serviceEnglish(run.type),98,138,32,'#fff9ef',710,163)
-    }else badge(c,st?.code||code,99,96,78,line,true)
-    text(c,destination,464,st?.en?70:99,103,old?'#ff6331':'#fff9e2',650,540)
-    if(st?.en)text(c,st.en.toUpperCase(),465,155,41,'#e1eaf7',530,515)
-    matrix(c,w,h)
-  })
-  draw(c,A.service,'#080d14',(w,h)=>{
-    const id=displayText(service).replace(/\s/g,'').split(/[-／]/).at(-1)?.slice(-6)||'01'
-    text(c,id,128,103,107,spec.code==='S'?'#ff572a':'#f1f3ff',540,227); matrix(c,w,h)
-  })
+  const destinationBoard=()=>{
+    const st=stops.find(s=>s.name===destination)
+    draw(c,A.destination,'#070b11',(w,h)=>{
+      const old=spec.code==='S'
+      if(run?.type&&!['各駅停車','普通','種別不明'].includes(run.type)){
+        block(c,11,14,173,164,'#a22d16',7)
+        text(c,displayText(run.type),98,74,61,'#fff9ef',790,163)
+        text(c,serviceEnglish(run.type),98,138,32,'#fff9ef',710,163)
+      }else badge(c,st?.code||code,99,96,78,line,true)
+      text(c,destination,464,st?.en?70:99,103,old?'#ff6331':'#fff9e2',650,540)
+      if(st?.en)text(c,st.en.toUpperCase(),465,155,41,'#e1eaf7',530,515)
+      matrix(c,w,h)
+    })
+    draw(c,A.service,'#080d14',(w,h)=>{
+      const id=displayText(service).replace(/\s/g,'').split(/[-／]/).at(-1)?.slice(-6)||'01'
+      text(c,id,128,103,107,spec.code==='S'?'#ff572a':'#f1f3ff',540,227); matrix(c,w,h)
+    })
+  }
+  destinationBoard()
+  const retarget=(end:string,number:string,labels:RunLabels)=>{
+    destination=end;service=number;run=labels
+    destinationBoard()
+    texture.needsUpdate=true
+  }
   draw(c,A.number,spec.code==='G'?cHex(spec.body):'#192329',()=>{
     text(c,spec.number,241,107,139,spec.code==='G'?'#141516':'#eeeedd',700,433)
   })
@@ -153,7 +161,7 @@ function* decals(spec:TrainSpec,destination:string,service:string,stops:readonly
     text(c,route.operator,248,47,39,'#172732',800,235)
     text(c,route.operatorEn,248,91,21,'#344651',600,235)
   })
-  if(run?.lowDetail)return {texture,repaintCab:()=>{}}
+  if(run?.lowDetail)return {texture,repaintCab:()=>{},retarget}
   yield .04
   draw(c,A.line,'#f9fafa',()=>{
     badge(c,code,66,96,56,line)
@@ -231,7 +239,7 @@ function* decals(spec:TrainSpec,destination:string,service:string,stops:readonly
   repaintCab()
   yield .20
   carriageAds(c,texture)
-  return {texture,repaintCab}
+  return {texture,repaintCab,retarget}
 }
 
 function cabPrints(c:Ctx,spec:TrainSpec,destination:string,service:string,stops:readonly StopLabel[],run:RunLabels|undefined,code:string){
@@ -392,7 +400,7 @@ export function printing(...args:Parameters<typeof preparePrints>){
   return finishNow(preparePrints(...args))
 }
 export function* preparePrints(spec:TrainSpec,destination:string,service:string,stops:readonly StopLabel[],run?:RunLabels,code=spec.code) {
-  const {texture:atlas,repaintCab}=yield* decals(spec,destination,service,stops,run,code)
+  const {texture:atlas,repaintCab,retarget}=yield* decals(spec,destination,service,stops,run,code)
   const {ctx:c,texture:display}=sheet(1152,512,run?.lowDetail?.125:1)
   display.minFilter=LinearFilter
   display.generateMipmaps=false
@@ -475,5 +483,14 @@ export function* preparePrints(spec:TrainSpec,destination:string,service:string,
     oldKey=''
   }
   if(!run?.lowDetail)update(0,0,0,0,stops[0]?.name||destination)
-  return {atlas,display,update,setCar,refreshLanguage}
+  const setService=(end:string,number:string,labels:RunLabels)=>{
+    // Do not re-upload the entire print atlas when stepping onto the
+    // platform next to the very train whose signs have already been drawn.
+    if(end===destination&&number===service&&labels.type===run?.type&&
+      (run?.lowDetail||labels.calls?.length===run?.calls?.length&&labels.calls?.every((s,i)=>s===run?.calls?.[i])))return
+    destination=end;service=number;run=labels
+    retarget(end,number,labels)
+    refreshLanguage()
+  }
+  return {atlas,display,update,setCar,refreshLanguage,setService}
 }
