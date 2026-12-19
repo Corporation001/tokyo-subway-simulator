@@ -129,14 +129,21 @@ export class Station {
   private platform(){
     const {batch:b,a,z,wall,farWall,side,gap,y,floor:f,st,edge:e}=this
     const [tiles,trim,dark]=this.palette
+    const ginza=st.stop.code==='G09',kyobashi=st.stop.code==='G10'
+    const stripHeight=this.stripHeight-f
+    const accent=ginza||kyobashi||st.stop.code==='E28'
     const luminous=(d:number)=>{
-      const pool=Math.cos((d-st.d)*Math.PI/5.8)**2
-      const sideLight=.35+.5*pool
-      return (.91+sideLight*.39)*(['G09','G10','E28'].includes(st.stop.code)?1.25:1)
+      const pool=Math.cos((d-st.d)*Math.PI/5.6)**2
+      return (.81+.45*pool)*(accent?1.32:1)
     }
     const apron=(left:number,right:number)=>{
       b.sweep('cement',a,z,[[left,-.39,.17],[left,.37,.38],[left+.135,f-.15,.54],[right-.135,f-.15,.54],[right,.37,.38],[right,-.39,.17]],0xa4a39d,2)
-      b.sweep('granite',a,z,[[left,f-.16,.55],[left,f],[left+.31,f,.9],[left+1.05,f,1.28],[(left+right)/2,f,1.1],[right-.45,f],[right,f],[right,f-.16,.38]],0xffffff,2.12,1.55,undefined,luminous)
+      const inward=left===wall?-1:1
+      b.sweep('granite',a,z,[[left,f-.16,.55],[left,f],[left+.31,f,.9],[left+1.05,f,1.28],[(left+right)/2,f,1.1],[right-.45,f],[right,f],[right,f-.16,.38]],
+        0xe0ebf4,2.12,1.55,undefined,luminous,{
+          edge:inward<0?right:left,inward,centre:st.d,width:side>0?right-left:0,
+          height:ginza||kyobashi?-stripHeight:stripHeight
+        })
       for(const x of [left+.3,right-.3]){
         b.sweep('paint',a,z,[[x-.025,f+.003],[x+.025,f+.003]],0xebe7d6)
       }
@@ -150,7 +157,6 @@ export class Station {
         const strip=x-s*.042
         b.sweep('base',a,z,[[strip-.034,f+.005],[strip+.034,f+.005]],0xe3e1d6)
         b.sweep('steel',a,z,[[x+s*.01,.72],[x+s*.01,.77]],0xb3bcc5)
-        b.sweep('reflection',a,z,[[x-s*1.27,f+.022],[x-s*2.48,f+.022]],0xe2ebff,1)
         for(let d=a+.3;d<z-.3;d+=.75){
           b.box('rubber',d,x-s*.13,f+.012,.18,.012,.055,0x292f31)
         }
@@ -163,7 +169,6 @@ export class Station {
     if(side>0)apron(e,gap-e)
     else {apron(wall,-e);if(!this.stacked)apron(gap+e,farWall)}
     b.sweep('bed',a,z,[[wall,-.41],[farWall,-.41]],0x4f4e4c,2.8)
-    const ginza=st.stop.code==='G09',kyobashi=st.stop.code==='G10'
     const wallMat=this.finish
     for(const [x,sign] of [[wall,1],[farWall,-1]]){
       const high=this.elevated?(this.shibuya?1.68:f+1.63):y
@@ -455,6 +460,10 @@ export class Station {
     b.box('base',d+.29,front,f+.795,.065,.239,.28,0x485465)
     b.box('light',d+.29,front-s*.045,f+.811,.012,.065,.171,0x90d486)
   }
+  private get stripHeight(){
+    const code=this.st.stop.code
+    return this.shibuya?5.46:this.y-(code==='G09'||code==='G10'?.356:.26)
+  }
   private canopy(){
     const {batch:b,side:s,st,a,z,gap,wall,farWall,y,edge:e}=this
     const ceiling=this.palette[3]
@@ -472,9 +481,9 @@ export class Station {
         b.box('steel',d,gap/2,y-.037,roofMax-roofMin,.137,.082,ginza?0x343336:this.metal?0x77838a:0x858478)
         if(ginza||kyobashi){
           for(const x of [e+.96,gap-e-.96]){
-            b.box('paint',d,x,y-.205,2.12,.203,2.789,ginza?0xe5d8ba:0xf2e4d3)
+            b.box('paint',d,x,y-.205,2.12,.203,2.789,ginza?0xf2efe7:0xf2e4d3)
             b.pole('rubber',d,x,y-.308,.182,.024,0x3d3d3e)
-            b.pole('lamp',d,x,y-.328,.132,.029,0xffefd2)
+            b.pole('lamp',d,x,y-.328,.132,.029,tint(0xffefd2,1.36))
             if(kyobashi){
               b.box('rubber',d+.92,x,y-.311,1.32,.05,.297,0x262521)
               for(let j=0;j<6;j++)b.box('steel',d+.81+.044*j,x,y-.339,1.32,.03,.013,0x938c7f)
@@ -497,14 +506,15 @@ export class Station {
         b.rod('paint',b.coord(d,x0,y0-.14),b.coord(d,x1,y1-.14),.11,0xf4f6f6,.31)
       }
     }
-    const lightY=this.shibuya?5.46:y-(ginza||kyobashi?.356:.26)
+    const lightY=this.stripHeight
     const xs=this.stacked?[s*(e+.72),s*(e+2.87)]:[s*(e+.72),s*(e+2.87),gap-s*(e+.72),gap-s*(e+2.87)]
     if(s>0)xs.push(gap/2)
     if(ginza||kyobashi)xs.splice(0,xs.length,e+.115,gap-e-.115,...(kyobashi?[gap/2]:[]))
     for(const x of xs){
       b.sweep('steel',a,z,[[x-.145,lightY-.035],[x-.145,lightY+.091],[x+.145,lightY+.091],[x+.145,lightY-.035]],0x7b8081)
       for(let d=st.d-Math.floor((st.half-1.4)/2.8)*2.8;d<z-1.16;d+=2.8){
-        b.box('lamp',d,x,lightY,.182,.072,ginza||tochomae?2.792:this.luxury?2.738:2.46,ginza||kyobashi?0xffebcf:this.luxury?0xffedc8:0xdbeaff)
+        b.box('lamp',d,x,lightY,.182,.072,ginza||tochomae?2.792:this.luxury?2.738:2.46,
+          tint(ginza?0xf2faff:tochomae?0xd9edff:kyobashi||this.luxury?0xffeed1:0xe9f3ff,1.58))
         b.box('base',d+1.25,x,lightY-.013,.207,.085,.017,0x52565a)
       }
     }

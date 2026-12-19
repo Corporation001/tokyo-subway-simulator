@@ -1,7 +1,8 @@
+import {airShader} from './daylight.ts'
 import * as T from 'three'
 import {unzip} from '../city.ts'
 import {Clearance} from './clearance.ts'
-import {riverData} from './riverside.ts'
+import {riverData,riverBuildings} from './riverside.ts'
 import {Batch,random,PI,tint} from './geometry.ts'
 import {canvasMap,type LightMode, type Surfaces} from './materials.ts'
 import type {Course} from '../course.ts'
@@ -31,6 +32,8 @@ const panes=[
 ]
 function windowLight(n:number){
   const rng=random(n+8191),layout=panes[n]
+  // These sheets are uploaded once. Back them with a CPU canvas to keep
+  // four deferred gradient draws off the first visible skyline frame.
   const map=canvasMap(1024,1024,p=>{
     p.fillStyle='#000';p.fillRect(0,0,1024,1024)
     for(let y=0;y<4;y++)for(let x=0;x<4;x++){
@@ -59,7 +62,7 @@ function windowLight(n:number){
       }
       p.restore()
     }
-  })
+  },true)
   map.wrapS=map.wrapT=T.RepeatWrapping
   return map
 }
@@ -74,10 +77,12 @@ function facade(kit:Surfaces,n:number,mode:LightMode){
   const shared=kit.has(other)?(kit.material(other) as T.MeshStandardMaterial).emissiveMap:null
   const lit=day?undefined:shared??kit.keep(windowLight(n))
   const mat=new T.MeshStandardMaterial({map:tex,roughness:n===3?.27:.78,metalness:n===3?.26:.03})
-  if(lit){mat.emissiveMap=lit;mat.emissive.set(0xfff8ec);mat.emissiveIntensity=night?1.26:.47}
+  if(lit){mat.emissiveMap=lit;mat.emissive.set(0xfff8ec);mat.emissiveIntensity=night?1.62:.42}
   // The four regions differ only by uniforms. Share the GL program.
   mat.customProgramCacheKey=()=> 'city-uv3'
   mat.onBeforeCompile=shader=>{
+    shader.uniforms.keyDirection=kit.daylight.uniforms.keyDirection
+    shader.uniforms.airScatter=kit.daylight.uniforms.airScatter
     shader.uniforms.region={value:new T.Vector2((n%2)*.5,n<2?.5:0)}
     shader.uniforms.moduleSize={value:new T.Vector2(n===3?18:11,n===3?18.5:10)}
     shader.vertexShader='uniform vec2 moduleSize;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
@@ -92,10 +97,16 @@ function facade(kit:Surfaces,n:number,mode:LightMode){
         #endif
       #endif
     `)
-    shader.fragmentShader='uniform vec2 region;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    shader.fragmentShader=airShader+'\nuniform vec2 region;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       vec2 uvRect=region+.003+fract(vMapUv)*.494;
       vec4 building=textureGrad(map,uvRect,dFdx(vMapUv)*.494,dFdy(vMapUv)*.494);
       diffuseColor*=building;
+    `).replace('#include <fog_fragment>',`
+      #ifdef USE_FOG
+        vec3 ray=normalize((vec4(-vViewPosition,0.)*viewMatrix).xyz);
+        float veil=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,airColour(fogColor,ray),veil);
+      #endif
     `)
   }
   return kit.set(id,mat)
@@ -112,6 +123,9 @@ export class Skyline{
   private c:Course
   private floor?:T.Mesh
   private envelope!:Clearance
+  private gravelUploads=0
+  private facadeUploaded=false
+  private nextUpload=-Infinity
   constructor(scene:T.Scene,kit:Surfaces,c:Course){this.scene=scene;this.kit=kit;this.c=c}
   async load(){
     if(!this.c.track.zones.some(z=>!z[1]))return
@@ -119,12 +133,7 @@ export class Skyline{
     const [all,sky]=await Promise.all([cached??=parse().catch(e=>{cached=undefined;throw e}),unzip('/data/sky.bin')])
     this.all=all;this.distant=JSON.parse(new TextDecoder().decode(sky))
     if(this.c.line.code==='T'){
-      const {buildings}=await riverData()
-      const rng=random(3103)
-      for(const [x,z,w,l,rotation,known] of buildings){
-        const h=known||Math.min(42,Math.round(5+rng()*Math.sqrt(w*l)*.68))
-        this.distant.push([x,z,w,l,rotation,h,1])
-      }
+      for(const building of riverBuildings(await riverData()))this.distant.push([...building,1])
     }
   }
   prepare(mode:LightMode){
@@ -135,9 +144,41 @@ export class Skyline{
     }
     const sample=new Batch(this.c,this.kit,'Facade materials')
     for(let n=0;n<4;n++)sample.block(facade(this.kit,n,mode),0,0,0,1,1,1)
+    // The approach to a cutting can be the first instanced concrete wall.
+    // Its shader differs from the swept tunnel lining. Include it in the
+    // existing hidden compilation sample, before the first visible section.
+    if(this.kit.has('cement'))sample.block('cement',0,0,0,1,1,1)
     sample.group.visible=false
     this.scene.add(sample.finish().group)
     return sample
+  }
+  /** Spread the first outdoor texture uploads over separate frames. The
+   * ballast enters the track buffer first, then the buildings at 335 m.
+   * Keep at most two extra sheets ready ahead of each group. Jumping past
+   * this preparation never delays the normal draw or changes its range. */
+  primeApproach(d:number,mode:LightMode,renderer:Pick<T.WebGLRenderer,'initTexture'>){
+    if(d<this.nextUpload)return
+    if(!this.c.tunnel(d)){this.nextUpload=Infinity;return}
+    this.nextUpload=d+5
+    if(this.gravelUploads<2&&!this.c.tunnel(d+580)){
+      const stone=this.kit.has('stone')&&this.kit.material('stone')
+      if(stone instanceof T.MeshStandardMaterial){
+        const map=this.gravelUploads===0?stone.map:stone.normalMap
+        this.gravelUploads++
+        if(map)renderer.initTexture(map)
+        return
+      }
+      this.gravelUploads=2
+    }
+    if(this.c.tunnel(d+450))return
+    if(!this.facadeUploaded){
+      renderer.initTexture(this.kit.facades)
+      this.facadeUploaded=true
+    }else if(mode!=='day'){
+      const mat=this.kit.material(facade(this.kit,0,mode))
+      if('emissiveMap' in mat&&mat.emissiveMap)renderer.initTexture(mat.emissiveMap)
+      this.nextUpload=Infinity
+    }
   }
   private distanceBlocks(cx:number,cz:number,mode:LightMode){
     const k=key(Math.floor(cx/580),Math.floor(cz/580))+mode
@@ -145,15 +186,20 @@ export class Skyline{
     this.farKey=k
     this.horizon?.dispose()
     const b=this.horizon=new Batch(this.c,this.kit,'Tokyo skyline')
-    for(const [x,y,w,l,azimuth,h,ground] of this.distant){
+    const colors=[0xedeef1,0xcac1b5,0xe2d6c9,0xbcb8aa,0xbac2c5].map(v=>new T.Color(v))
+    const paint=new T.Color(),types:string[]=[]
+    for(const block of this.distant){
+      const x=block[0],y=block[1]
       if((x-cx)**2+(y-cz)**2>2480**2)continue
-      const id=facade(this.kit,h>34?3:h>17?2:h>10?1:0,mode)
+      const [,,w,l,azimuth,h,ground]=block
+      const type=h>34?3:h>17?2:h>10?1:0
+      const id=types[type]??=facade(this.kit,type,mode)
       const ink=(Math.imul(x,43271)^Math.imul(y,41293))>>>0
-      const colors=[0xedeef1,0xcac1b5,0xe2d6c9,0xbcb8aa,0xbac2c5]
+      paint.copy(colors[ink%colors.length]).multiplyScalar(.68+(ink%300)*.001)
       const extension=x>6630&&x<10940&&y>-340&&y<3630?4:24
       const bottom=Math.max(ground-extension,this.envelope.floor(x,y,w,l,azimuth*.001))
       const high=ground+h
-      if(high>bottom+.18)b.block(id,x,(high+bottom)*.5,y,w,high-bottom,l,tint(colors[ink%colors.length],.68+(ink%300)*.001),-azimuth*.001)
+      if(high>bottom+.18)b.block(id,x,(high+bottom)*.5,y,w,high-bottom,l,paint,-azimuth*.001)
     }
     this.scene.add(b.finish().group)
     this.horizon.group.traverse(o=>{o.castShadow=false;o.receiveShadow=false})
@@ -208,12 +254,12 @@ export class Skyline{
     for(const [key,b] of this.built)if(!need.has(key)){b.dispose();this.built.delete(key)}
   }
   private ground(x:number,y:number){
-    let best=Infinity,h=0
+    let best=Infinity,nearest=0
     for(const p of this.c.track.path){
       const r=(p[0]-x)**2+(p[1]-y)**2
-      if(r<best){best=r;h=this.c.surfaceLevel(p[2])}
+      if(r<best){best=r;nearest=p[2]}
     }
-    return h-.4
+    return this.c.surfaceLevel(nearest)-.4
   }
   dispose(){
     this.horizon?.dispose()

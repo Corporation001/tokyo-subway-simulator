@@ -8,6 +8,12 @@ Drive or ride Tokyo's 13 subway lines and the Hōnanchō branch in a browser. Pi
 
 This is an unofficial personal project built with Codex, TypeScript, Three.js and Web Audio. Track paths follow geographic data for each direction. Station interiors, rolling stock, signals, sound and gradients are approximations. For actual travel, consult the operators.
 
+## Platform lights and an Arakawa sunset in v1.4.0
+
+While you wait at Ginza or Tochomae, turn along the platform. Ceiling lights reflect in the tiles, and the tops of the platform doors catch the headlights of the approaching train. Your eyes adjust gradually as the train enters and leaves a tunnel. Enable Reduce Motion on your device for a gentler transition.
+
+[Ride the Fukagawa Line from Nishi-kasai to Minami-sunamachi](https://tokyo-subway-sim-13r.virtualreality602693.chatgpt.site/?line=FK&from=15&dir=-1&lang=en&mode=ride). In Settings, set **Outdoor lighting** to **Dusk** and look to the right as you cross the Arakawa. Try the same trip under a blue sky or after dark, when the lights on the far bank reflect in the river.
+
 ## Travel by platform in v1.3.0
 
 Choose an origin and direction on the map, then select **Wait on platform**. You can also step off a train after it stops and the doors open. Walk through an open doorway while standing, tap **Get off**, or press **E**.

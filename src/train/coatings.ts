@@ -4,6 +4,7 @@ import {
 } from 'three'
 import type { Coatings } from './geometry'
 import type { TrainSpec } from './fleet'
+import { coveredColour } from '../scene/reflections.ts'
 
 /** Four independent, train-scale material signals with mipmapped sampling. */
 function makeGrain() {
@@ -42,6 +43,21 @@ const motionUniforms=`
   uniform vec2 railDoors;
   uniform vec4 railSize;
   uniform vec4 railMotion;
+`
+const windowProjection=`
+  uniform vec4 railSun;
+  uniform vec4 railPortal;
+  uniform vec4 railPlatform;
+  uniform vec4 railBridge;
+  varying vec3 vSun;
+  varying vec3 vRun;
+`
+const projectLight=`
+  vec2 carPoint=(modelMatrix*vec4(transformed,1.)).xz;
+  vSun=railSun.xyz*mat3(modelMatrix);
+  vRun=vec3(dot(railPortal.xy,carPoint)+railPortal.z,
+            dot(railPlatform.xy,carPoint)+railPlatform.z,
+            dot(railBridge.xy,carPoint)+railBridge.z);
 `
 const deformation=`
   #include <begin_vertex>
@@ -239,6 +255,55 @@ const shading=`
       outgoingLight+=railSeat*.026*trace*seatShadow*occ;
     }
     outgoingLight+=deckGlow*warm;
+    // Trace from the receiver back to the side wall in this car's own
+    // frame. Slots in the door leaves and the larger fixed windows follow
+    // the fleet's actual pitch, pocket depth, sill and head height.
+    float platformLight=1.-smoothstep(railPlatform.w-3.,railPlatform.w+9.,abs(vRun.y));
+    float openSky=smoothstep(-9.,12.,vRun.x)*(1.-.84*platformLight);
+    float sunlit=1.-smoothstep(.9,1.98,railPortal.w);
+    float receiver=smoothstep(.27,.61,lumen)*(1.-smoothstep(1.66,2.04,cabinY));
+    float glassLevel=1.-smoothstep(.33,1.04,abs(cabinY-1.26));
+    float reflected=glassLevel*(1.-smoothstep(.24,1.48,gap));
+    outgoingLight+=diffuseColor.rgb*receiver*occ*reflected*
+      (vec3(.137,.167,.201)*platformLight+vec3(.073,.11,.17)*openSky*railSun.w);
+    if(openSky>0. && receiver>0. && sunlit>0.){
+      float inc=max(.07,abs(vSun.x));
+      float distanceToWall=(railSize.x-vCar.x*sign(vSun.x))/inc;
+      vec2 hit=vec2(cabinY,vCar.z)+vSun.yz*distanceToWall;
+      float offset=abs(mod(hit.y-railBays.x+.5*railBays.y,railBays.y)-.5*railBays.y);
+      float penumbra=.091+.047*distanceToWall;
+      float pane=min(1.17,.5*railBays.y-2.*railBays.z-.053);
+      float saloon=max(.5*railBays.y-offset-pane,abs(hit.x-1.277)-.42);
+      float door=max(abs(offset-.5*railBays.z)-min(.25,.5*railBays.z-.11),abs(hit.x-1.25)-.44);
+      float sash=min(saloon,door);
+      float shaft=1.-smoothstep(-penumbra,penumbra,sash);
+      shaft*=smoothstep(railPortal.w-.17,railPortal.w+.24,hit.x);
+      shaft*=smoothstep(.08,.34,inc)*(1.-smoothstep(railSize.z-1.,railSize.z-.25,abs(hit.y)));
+      // The diagonal web shades the projected patch, without modulating
+      // the train's fluorescent lighting or its self-lit signs.
+      if(railBridge.w>0.){
+        float path=distanceToWall+(railBridge.w-railSize.x)/inc;
+        float crossing=vRun.z+path*dot(railBridge.xy,railSun.xz);
+        float chord=7.74*(1.-abs(fract(crossing/20.6)*2.-1.));
+        float shade=1.-smoothstep(.10,1.12,abs(chord-vCar.y-path*vSun.y));
+        shaft*=1.-.49*shade*smoothstep(0.,4.,crossing)*(1.-smoothstep(1232.,1236.,crossing));
+      }
+      float facing=max(0.,dot(localN,vSun));
+      float energy=receiver*openSky*sunlit*railSun.w*occ;
+      float floorBounce=1.-smoothstep(.36,1.,cabinY);
+      // Broad secondary light along the sill and a dim return from the
+      // polished aisle. The narrow direct patch remains in the sun's plane.
+      float nearWindow=smoothstep(.05,1.0,vCar.x*sign(vSun.x));
+      float lip=1.-smoothstep(.04,.37,abs(cabinY-.84));
+      float cloth=1.-step(.5,abs(coat-3.));
+      float glint=pow(max(0.,dot(bounce,vSun)),4.);
+      float soft=smoothstep(.10,.41,inc)*(.24+.76*shaft);
+      vec3 reflectedLight=diffuseColor.rgb*(.061*floorBounce+.092*reflected);
+      reflectedLight+=(.065+.105*diffuseColor.rgb)*nearWindow*lip;
+      reflectedLight+=vec3(.063)*glint*floorBounce*soft;
+      vec3 sunlight=(diffuseColor.rgb+.068+.20*cloth)*(.16+.9*facing)+vec3(.15)*glint;
+      outgoingLight+=railTint*energy*(reflectedLight+sunlight*shaft);
+    }
   } else {
     float dust=1.0-smoothstep(-.50,-.10,cabinY);
     float under=1.0-.65*dust;
@@ -401,6 +466,8 @@ export function makeCoatings(spec:TrainSpec,atlas:Texture,display:Texture) {
   const benchLength=bays.y-spec.doorWidth-.222
   const pitch=benchLength/Math.max(1,Math.round(benchLength/.457))
   const motion=new Vector4()
+  const windows={sun:new Vector4(),tint:new Color(),portal:new Vector4(0,0,-500,0),
+    platform:new Vector4(0,0,500,0),bridge:new Vector4(0,0,0,0)}
   const depth=new MeshDepthMaterial()
   depth.customProgramCacheKey=()=> 'rail-depth'
   depth.onBeforeCompile=shader=>{
@@ -419,8 +486,9 @@ export function makeCoatings(spec:TrainSpec,atlas:Texture,display:Texture) {
   for(const [key,m] of Object.entries(coatings)){
     m.name='Rolling stock / '+key
     m.forceSinglePass=true
-    m.customProgramCacheKey=()=> 'rail-v3-'+key
+    m.customProgramCacheKey=()=> 'rail-v4-'+key
     m.onBeforeCompile=shader=>{
+      coveredColour(shader)
       shader.uniforms.railDoors={value:doors}
       shader.uniforms.railNoise={value:grain}
       shader.uniforms.railSize={value:size}
@@ -431,7 +499,17 @@ export function makeCoatings(spec:TrainSpec,atlas:Texture,display:Texture) {
       shader.uniforms.railPitch={value:pitch}
       shader.uniforms.railMotion={value:motion}
       shader.uniforms.railDarkText={value:spec.code==='G'}
+      if(key==='body'){
+        shader.uniforms.railSun={value:windows.sun}
+        shader.uniforms.railTint={value:windows.tint}
+        shader.uniforms.railPortal={value:windows.portal}
+        shader.uniforms.railPlatform={value:windows.platform}
+        shader.uniforms.railBridge={value:windows.bridge}
+        shader.vertexShader=windowProjection+shader.vertexShader
+        shader.fragmentShader='uniform vec3 railTint;\n'+windowProjection+shader.fragmentShader
+      }
       shader.vertexShader=motionUniforms+varyings+shader.vertexShader.replace('#include <begin_vertex>',deformation+`
+        ${key==='body'?projectLight:''}
         vRail=railFinish/vec4(255.0,255.0,32.0,1.0);
         vCar=position;
         vCarNormal=normal;
@@ -473,7 +551,7 @@ export function makeCoatings(spec:TrainSpec,atlas:Texture,display:Texture) {
         .replace('#include <opaque_fragment>',(key==='body'?shading:key==='glass'?glazing:labels)+'\n#include <opaque_fragment>')
     }
   }
-  return {coatings,doors,bays,motion,depth,dispose:()=>{
+  return {coatings,doors,bays,motion,depth,windows,dispose:()=>{
     depth.dispose()
     grain.dispose()
     atlas.dispose()

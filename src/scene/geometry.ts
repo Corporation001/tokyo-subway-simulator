@@ -4,7 +4,10 @@ import type {Surfaces} from './materials.ts'
 export const PI=Math.PI, HALF=PI/2
 export type Shade=string|number|T.Color
 export type ProfilePoint=[x:number,y:number,brightness?:number]
-type Buffer={p:number[],uv:number[],c:number[],i:number[]}
+type Buffer={p:number[],uv:number[],c:number[],i:number[],floor?:number[],ceiling?:number[],line?:number[],rise?:number[]}
+// Width zero marks a single edge. A negative height selects the downlights
+// and single strip used at the two compact, historic platforms.
+type Canopy={edge:number,inward:number,centre:number,width:number,height:number}
 type Collection={shape:T.BufferGeometry;material:T.Material;matrices:number[];colors:number[]}
 const white=new T.Color(0xffffff)
 const instanceColor=new T.Color(),rodMatrix=new T.Matrix4()
@@ -93,11 +96,17 @@ export class Batch{
     this.rod(key,this.coord(start,x,y),this.coord(end,x,y),r,color)
   }
   /** Sweep a profile through a curve. UVs in metres keep texture detail constant. */
-  sweep(key:string,a:number,b:number,points:ProfilePoint[],color:Shade=white,tile=1,step=3.2,shift?:((d:number)=>number),lum?:((d:number,x:number,y:number)=>number)){
+  sweep(key:string,a:number,b:number,points:ProfilePoint[],color:Shade=white,tile=1,step=3.2,shift?:((d:number)=>number),
+    lum?:((d:number,x:number,y:number)=>number),profile?:Canopy|'wire'){
     if(b<=a+.0001)return
     let buf=this.meshes.get(key)
     if(!buf){buf={p:[],uv:[],c:[],i:[]};this.meshes.set(key,buf)}
     const rgb=new T.Color(color),parts=Math.ceil((b-a)/step),span=points.length
+    const canopy=typeof profile==='object'?profile:undefined
+    const radius=profile==='wire'||key==='chrome'?Math.abs(points[span-1][0]-points[0][0])*.5:0
+    const rise=profile==='wire'?(points[1][1]-points[0][1])*.5:0
+    if(key==='steel'||key==='chrome')buf.line??=[]
+    if(key==='steel')buf.rise??=[]
     const diffs=[0]
     for(let j=1;j<span;j++)diffs[j]=diffs[j-1]+Math.hypot(points[j][0]-points[j-1][0],points[j][1]-points[j-1][1])
     for(let i=0;i<=parts;i++){
@@ -110,6 +119,14 @@ export class Batch{
         buf.p.push(p.x-p.dz*x,p.y+y,p.z+p.dx*x)
         buf.c.push(rgb.r*brightness,rgb.g*brightness,rgb.b*brightness)
         buf.uv.push(diffs[j]/tile,d/tile)
+        if(buf.line)buf.line.push(-p.dz,p.dx,radius,radius?(xx-points[0][0]-radius)/radius:0)
+        if(buf.rise)buf.rise.push(rise,rise?y-points[0][1]-rise:0)
+        if(canopy){
+          const {edge,inward,centre,width,height}=canopy
+          buf.floor??=[];buf.ceiling??=[]
+          buf.floor.push((x-edge)*inward,d-centre)
+          buf.ceiling.push(-p.dz*inward,p.dx*inward,width,height)
+        }
         // Vertical winding also works for the inside of arches with DoubleSide.
         if(i&&j)buf.i.push(index-span-1,index-span,index,index-span-1,index,index-1)
       }
@@ -132,13 +149,24 @@ export class Batch{
       geom.setAttribute('position',new T.Float32BufferAttribute(b.p,3))
       geom.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2))
       geom.setAttribute('color',new T.Float32BufferAttribute(b.c,3))
+      if(b.line)geom.setAttribute('lineSection',new T.Float32BufferAttribute(b.line,4))
+      if(b.rise)geom.setAttribute('lineRise',new T.Float32BufferAttribute(b.rise,2))
+      if(b.floor&&b.ceiling){
+        geom.setAttribute('platform',new T.Float32BufferAttribute(b.floor,2))
+        geom.setAttribute('canopy',new T.Float32BufferAttribute(b.ceiling,4))
+      }
       geom.setIndex(b.i)
       geom.computeVertexNormals();geom.computeBoundingSphere()
       const mesh=new T.Mesh(geom,this.kit.material(key,true))
+      if(b.line)mesh.renderOrder=901 // integrate the narrow edges over the sky
       mesh.receiveShadow=true
       this.ownGeometry.push(geom)
       this.group.add(mesh)
     }
+    // Positions are already in world metres. Even the moving screen doors
+    // update the instance buffer, never the transforms of these meshes.
+    this.group.matrixAutoUpdate=false
+    for(const part of this.group.children)part.matrixAutoUpdate=false
     this.meshes.clear();this.frames.clear()
     return this
   }

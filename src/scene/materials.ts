@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import {random} from './geometry.ts'
+import {Daylight} from './daylight.ts'
+import {coveredColour,Reflections} from './reflections.ts'
 import type {Preferences} from '../ui.ts'
 export const font='"Noto Sans JP Variable","Yu Gothic UI",sans-serif'
 export const latin='"Inter Variable",Arial,sans-serif'
@@ -26,6 +28,9 @@ export function lightingMode(choice:Preferences['light']):LightMode{
 }
 type Mat=T.MeshStandardMaterial|T.MeshBasicMaterial
 export class Surfaces{
+  readonly daylight=new Daylight()
+  readonly reflections=new Reflections()
+  private hasExterior=false
   readonly tile=dim
   private textures=new Set<T.Texture>()
   private items=new Map<string,Mat>()
@@ -45,6 +50,7 @@ export class Surfaces{
     this.set('chrome',new T.MeshStandardMaterial({roughness:.16,metalness:.91}))
     this.set('glass',new T.MeshStandardMaterial({color:0xbddeea,roughness:.12,metalness:.4,transparent:true,opacity:.185,depthWrite:false}))
     this.set('light',new T.MeshBasicMaterial())
+    this.reflections.signalLens(this.material('light'))
     this.set('dim',new T.MeshBasicMaterial({color:new T.Color(.48,.48,.48)}))
     this.set('gloom',new T.MeshBasicMaterial({color:0x020509}))
     this.set('red',new T.MeshBasicMaterial({color:new T.Color(2.8,.065,.02)}))
@@ -53,11 +59,6 @@ export class Surfaces{
     this.set('shadow',new T.MeshBasicMaterial({transparent:true,opacity:.72,depthWrite:false,color:0x050708,map:this.keep(canvasMap(128,128,(ctx,w,h)=>{
       const gr=ctx.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2)
       gr.addColorStop(0,'#fff');gr.addColorStop(.44,'#ffffffdc');gr.addColorStop(.8,'#ffffff27');gr.addColorStop(1,'#ffffff00')
-      ctx.fillStyle=gr;ctx.fillRect(0,0,w,h)
-    }))}))
-    this.set('reflection',new T.MeshBasicMaterial({transparent:true,opacity:.1,depthWrite:false,blending:T.AdditiveBlending,map:this.keep(canvasMap(128,128,(ctx,w,h)=>{
-      const gr=ctx.createLinearGradient(0,0,w,0)
-      gr.addColorStop(0,'#ffffff00');gr.addColorStop(.48,'#ffffffae');gr.addColorStop(.52,'#ffffffae');gr.addColorStop(1,'#ffffff00')
       ctx.fillStyle=gr;ctx.fillRect(0,0,w,h)
     }))}))
     this.tactile()
@@ -101,14 +102,20 @@ export class Surfaces{
     if(!vertex)return mat
     if(!this.copies.has(key)){
       const m=mat.clone()
-      m.vertexColors=true;this.copies.set(key,m)
+      m.vertexColors=true
+      // Three's clone does not copy shader hooks. Swept profiles have
+      // metric UVs of their own rather than the instanced patina below.
+      if(m instanceof T.MeshStandardMaterial)this.reflections.install(m,this.hasExterior,
+        key==='chrome'||key==='steel'||key==='granite'?key:undefined)
+      else m.onBeforeCompile=coveredColour
+      this.copies.set(key,m)
     }
     return this.copies.get(key)!
   }
   private tactile(){
     for(const bump of [true,false]){
       const texture=canvasMap(256,256,(c,w,h)=>{
-        c.fillStyle='#f0ad26';c.fillRect(0,0,w,h)
+        c.fillStyle='#f6c128';c.fillRect(0,0,w,h)
         const rng=random(4771)
         for(let n=0;n<7000;n++){
           c.fillStyle=rng()>.5?'#fff2':'#2222';c.fillRect(rng()*w,rng()*h,1.5,1.5)
@@ -120,8 +127,8 @@ export class Surfaces{
           if(bump)c.arc(x,y,12,0,Math.PI*2)
           else c.roundRect(x-10,9,20,h-18,6)
           c.shadowColor='#693d02';c.shadowBlur=3;c.shadowOffsetY=4
-          c.fillStyle='#ffcb41';c.fill()
-          c.shadowOffsetY=0;c.shadowBlur=0;c.strokeStyle='#ffc33e';c.lineWidth=1;c.stroke()
+          c.fillStyle='#ffe15a';c.fill()
+          c.shadowOffsetY=0;c.shadowBlur=0;c.strokeStyle='#ffda48';c.lineWidth=1;c.stroke()
         }
       })
       texture.wrapS=texture.wrapT=T.RepeatWrapping
@@ -137,6 +144,7 @@ export class Surfaces{
   }
   loadStation(){return this.environment('stationEnv','dresden_station_night')}
   loadSky(light:LightMode){
+    if(this.released)return Promise.resolve()
     const key=light==='day'?'sky':'darkSky'
     const existing=this.skyJobs.get(key)
     if(existing)return existing
@@ -155,6 +163,7 @@ export class Surfaces{
     ginza:boolean;outside:boolean;light:LightMode;finishes:Set<string>
   }){
     const {progress,prime,ginza,outside,light,finishes}=options
+    this.hasExterior=outside
     const loader=new T.TextureLoader()
     // The ballast in way.ts is only used on outdoor tracks other than G.
     const materials=Object.entries(names).filter(([key])=>{
@@ -262,9 +271,14 @@ export class Surfaces{
           `)
       }
     }
+    if(outside)for(const m of this.items.values()){
+      if(m instanceof T.MeshStandardMaterial)this.reflections.install(m,true)
+    }
   }
   dispose(){
     this.released=true
+    this.daylight.dispose()
+    this.reflections.dispose()
     this.skyJobs.clear()
     for(const m of [...this.items.values(),...this.copies.values()])m.dispose()
     for(const t of this.textures)t.dispose()

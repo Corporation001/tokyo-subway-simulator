@@ -2,9 +2,10 @@ import * as T from 'three'
 import {type Course} from '../course.ts'
 import {Batch,PI,random} from './geometry.ts'
 import {gapAt} from './way.ts'
-import {Riverside,arakawa,riverData} from './riverside.ts'
+import {Riverside,arakawa,riverData,bankLights} from './riverside.ts'
 import type {LightMode,Surfaces} from './materials.ts'
 
+import {airShader,skyOutput} from './daylight.ts'
 import {spans} from './bridges.ts'
 
 /** Bridge landmarks at surveyed river crossings. Members use a repeating
@@ -13,7 +14,7 @@ function structure(c:Course,kit:Surfaces,start:number,end:number,truss:boolean){
   const b=new Batch(c,kit,'River crossing')
   if(truss){
     const pitch=(end-start)/120
-    const main=0xb8c9d1,trim=0x788a93
+    const main=0x96acb7,trim=0x72858e
     const h=7.74,side=2.89
     for(let i=0;i<120;i++){
       const a=start+i*pitch,z=a+pitch,x=gapAt(c,a)
@@ -68,16 +69,27 @@ function structure(c:Course,kit:Surfaces,start:number,end:number,truss:boolean){
   return b.finish()
 }
 const waterVertex=`
+#include <fog_pars_vertex>
 varying vec3 vPos;
 void main(){
   vec4 p=modelMatrix*vec4(position,1.);
   vPos=p.xyz;
-  gl_Position=projectionMatrix*viewMatrix*p;
+  vec4 mvPosition=viewMatrix*p;
+  gl_Position=projectionMatrix*mvPosition;
+  #include <fog_vertex>
 }`
 const waterPixel=`
 varying vec3 vPos;
 uniform float phase;
-uniform vec3 tint;
+uniform float travel;
+#include <fog_pars_fragment>
+${airShader}
+${skyOutput}
+uniform vec2 skyRotation;
+uniform samplerCube radiance;
+uniform sampler2D cityLights;
+uniform bool byCity;
+uniform vec3 periods;
 float randomWave(vec2 p){
   vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
   q+=dot(q,q.yzx+33.33);
@@ -97,23 +109,67 @@ void main(){
   vec2 p=mat2(.73,-.68,.68,.73)*xz;
   float a=wavesAt(p*vec2(.28,2.26)+vec2(phase*.37,-phase*.82));
   float b=wavesAt(p*vec2(1.2,6.2)+vec2(-phase*.31,phase*1.5));
-  float footprint=length(fwidth(p));
+  // One spatial and temporal footprint. A fast train can cross a fine
+  // crest between samples even at native pixel resolution.
+  float footprint=max(length(fwidth(p)),travel);
   float swell=wavesAt(p*vec2(.058,.36)+vec2(-phase*.13,phase*.44));
-  float noise=(a-.5)*.53*(1.-smoothstep(.3,2.,footprint))+(b-.5)*.28*(1.-smoothstep(.06,.47,footprint));
+  float noise=(a-.5)*.53*(1.-smoothstep(.3,2.,max(footprint,travel*3.)))
+    +(b-.5)*.28*(1.-smoothstep(.06,.47,footprint));
   noise+=(swell-.5)*.37*(1.-smoothstep(2.,13.,footprint));
+  // Small highlights against a dark river have much greater contrast.
+  // Integrate over a longer crest at night when it crosses several pixels.
+  float moon=periods.z*smoothstep(.025,.36,travel);
+  noise=mix(noise,(swell-.5)*.30*(1.-smoothstep(2.,13.,footprint)),moon*.76);
   float dist=1.-smoothstep(60.,450.,r);
-  float f=pow(1.-clamp(eye.y+noise*.41*dist,0.,1.),5.);
-  vec3 base=vec3(.038,.078,.078)+vec3(noise*.073);
-  vec3 sky=mix(vec3(.21,.28,.34),vec3(.48,.55,.59),.5+.5*eye.x);
-  vec3 light=mix(base,sky,f)*(.86+noise*.41*dist);
-  light+=pow(max(0.,noise+.599),18.)*vec3(.27,.31,.36)*dist;
-  light*=.95+.40*noise;
-  light=mix(light,vec3(.284,.39,.45),smoothstep(160.,1850.,r)*.64);
-  gl_FragColor=vec4(light*tint,1.);
+  // Reflect the same world-space sky as the train. Keep the roughest
+  // waves below the local pixel footprint instead of brightening aliases.
+  float waterY=clamp(eye.y,0.,1.);
+  float slope=noise*dist;
+  vec3 reflected=vec3(-eye.x,waterY,-eye.z);
+  vec3 ray=vec3(skyRotation.x*reflected.x-skyRotation.y*reflected.z,
+                max(.008,waterY+slope*.34),
+                skyRotation.y*reflected.x+skyRotation.x*reflected.z);
+  vec3 image=textureLod(radiance,ray,2.6).rgb;
+  image/=1.+.36*dot(image,vec3(.2126,.7152,.0722));
+  float f=pow(1.-clamp(waterY+.38*slope,0.,1.),5.);
+  float facing=towardsLight(reflected);
+  vec3 depth=vec3(.035,.109,.139)*periods.x+vec3(.037,.049,.070)*periods.y+vec3(.003,.007,.015)*periods.z;
+  vec3 tint=vec3(.49,.92,1.39)*periods.x+mix(vec3(.22,.27,.36),vec3(.66,.37,.17),facing)*periods.y+vec3(.011,.021,.041)*periods.z;
+  vec3 light=mix(depth,image*tint,.11+.70*f)*max(.31,1.+slope*1.21);
+
+  // Angular distance from the specular plane. The streak is long along
+  // the reflected elevation, broken into small crests across its width.
+  float crossRay=reflected.x*keyDirection.z-reflected.z*keyDirection.x;
+  float off=crossRay+.18*slope;
+  float spread=.018+.142*min(.46,waterY)+min(.08,fwidth(crossRay));
+  float q=off/spread;
+  float dy=waterY-keyDirection.y;
+  float fall=exp2(-dy*dy*49.);
+  float sparkle=smoothstep(-.09,.17,noise)*(.48+.52*dist);
+  float core=exp2(-q*q)*(.16+1.72*sparkle);
+  float rim=exp2(-q*q*.071)*.132;
+  vec3 sun=periods.x*vec3(2.13,2.07,1.84)+periods.y*vec3(4.86,2.57,.74)+periods.z*vec3(.044,.071,.12);
+  light+=sun*(core+rim)*fall*facing;
+  light+=vec3(.28,.12,.034)*periods.y*facing*f;
+  if(byCity && periods.x<.5 && abs(cameraPosition.x-8800.)<600.){
+    float along=(cameraPosition.x-8200.)/1200.;
+    float bearing=.5+atan(-eye.z,-eye.x)*.15915494+.008*slope;
+    vec3 city=texture2D(cityLights,vec2(bearing,along)).rgb;
+    vec3 windows=mix(vec3(1.,.48,.135),vec3(.44,.64,.92),city.g);
+    float reach=1.-smoothstep(.02,.09+city.b*.28,waterY+.11*slope);
+    float bank=city.r*reach*(.25+1.45*sparkle)*(1.-smoothstep(490.,600.,abs(cameraPosition.x-8800.)));
+    light+=windows*bank*(.15*periods.y+.114*periods.z);
+  }
+  // Use camera depth, density and hue exactly as the structures on shore.
+  float fog=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
+  gl_FragColor=vec4(skyColour(mix(light,airColour(fogColor,-eye),fog)),1.);
 }`
 export class Rivers{
   private material:T.ShaderMaterial
   private mapped?:Riverside
+  private lights?:T.DataTexture
+  private previousD?:number
+  private district?:Awaited<ReturnType<typeof riverData>>
   private disposed=false
   private sections:[number,number][]=[]
   private meshes:T.Mesh[]=[]
@@ -125,8 +181,10 @@ export class Rivers{
   private scene:T.Scene
   constructor(c:Course,kit:Surfaces,scene:T.Scene){
     this.c=c;this.kit=kit;this.scene=scene;this.events=spans(c)
-    this.material=new T.ShaderMaterial({vertexShader:waterVertex,fragmentShader:waterPixel,uniforms:{
-      phase:{value:0},tint:{value:new T.Color(0xffffff)}
+    const {skyRotation,radiance,keyDirection,airScatter,periods}=kit.daylight.uniforms
+    this.material=new T.ShaderMaterial({vertexShader:waterVertex,fragmentShader:waterPixel,fog:true,defines:kit.daylight.defines,uniforms:{
+      ...T.UniformsUtils.clone(T.UniformsLib.fog),phase:{value:0},travel:{value:0},skyRotation,radiance,keyDirection,airScatter,periods,
+      cityLights:{value:null},byCity:{value:false}
     }})
     for(const [a,z] of c.track.water??[]){
       if(arakawa(c,(a+z)/2))continue
@@ -163,17 +221,28 @@ export class Rivers{
       this.banks.push(bank.finish());scene.add(bank.group)
     }
   }
-  async load(){
+  async load(mode:LightMode){
     if(this.c.line.code!=='T')return
     const [data,atlas]=await Promise.all([riverData(),new T.TextureLoader().loadAsync('/art/riverside-trees.png')])
     if(this.disposed){atlas.dispose();return}
+    this.district=data
+    this.prepareLight(mode)
     this.mapped=new Riverside(this.c,this.kit,this.material,data,atlas)
     this.scene.add(this.mapped.root)
   }
-  update(d:number,time:number,mode:LightMode){
+  prepareLight(mode:LightMode){
+    if(mode==='day'||this.disposed||!this.district||this.lights)return
+    this.material.uniforms.cityLights.value=this.lights=bankLights(this.district)
+    this.material.uniforms.byCity.value=true
+  }
+  update(d:number,time:number,mode:LightMode,speed:number){
     this.mapped?.update(this.c.frame(d).x,mode==='day'?.9:mode==='dusk'?.36:.029)
     this.material.uniforms.phase.value=time%2056
-    this.material.uniforms.tint.value.set(mode==='day'?0xe0efff:mode==='dusk'?0xc5a18e:0x223043)
+    const step=Math.abs(d-(this.previousD??d))
+    this.previousD=d
+    const travel=this.material.uniforms.travel
+    const distance=Math.max(speed/60,step>3?0:step)
+    travel.value=Math.max(speed/60,travel.value+(distance-travel.value)*.14)
     for(let i=0;i<this.meshes.length;i++){
       const [a,b]=this.sections[i]
       const visible=a<d+360&&b>d-280
@@ -191,6 +260,8 @@ export class Rivers{
   }
   dispose(){
     this.disposed=true
+    this.lights?.dispose()
+    this.district=undefined
     this.mapped?.dispose()
     this.material.dispose()
     for(const water of this.meshes){water.removeFromParent();water.geometry.dispose()}

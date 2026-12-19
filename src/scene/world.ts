@@ -13,10 +13,13 @@ import {Station} from './station.ts'
 import {platformFinishes} from './finishes.ts'
 import {exterior} from './exterior.ts'
 import {Film} from './post.ts'
+import {daylight} from './daylight.ts'
+import {Adaptation,metering,roofShadow} from './adaptation.ts'
 import {ResolutionPolicy} from './adaptive.ts'
 import {Skyline} from './cityscape.ts'
 import {Traffic} from './traffic.ts'
 import {Rivers} from './rivers.ts'
+import {spans} from './bridges.ts'
 import type {PlatformView} from './platform-view.ts'
 import type {Boarding} from '../platform.ts'
 import {cabinStep,closestDoor} from '../walking.ts'
@@ -24,9 +27,9 @@ import {cabinStep,closestDoor} from '../walking.ts'
 const worldUp=new T.Vector3(0,1,0)
 const len=60
 const viewSettings={passenger:65,cab:68,window:61,exterior:53,front:67}
-const skyBlue=new T.Color(0x91b2ca),night=new T.Color(0x17283c),dusk=new T.Color(0xb38f88)
-const dark=new T.Color(0x060910),inside=new T.Color(0x101a23)
-const sunlit=new T.Color(0xfff4e5),sunset=new T.Color(0xffc8a0),moonlit=new T.Color(0x94b6ef)
+const dark=new T.Color(0x060b13),inside=new T.Color(0x15283d)
+const buriedKey=new T.Vector3(-12,22,-12).normalize()
+const deepFill=new T.Color(0xc4dfff)
 export class RailWorld {
   renderer:T.WebGLRenderer
   film:Film
@@ -55,7 +58,7 @@ export class RailWorld {
   get listenerCar(){return this.riding?this.car:0}
   private ambient=new T.HemisphereLight(0xe1edff,0x887568,1.1)
   private direct=new T.DirectionalLight(0xfff2d8,1.39)
-  private lamp=new T.SpotLight(0xfff4dd,240,147,.38,.64,1.23)
+  private lamp=new T.SpotLight(0xebf4ff,240,147,.38,.64,1.23)
   private fill=new T.SpotLight(0xe5ebff,78,46,.76,.86,1.48)
   private dots=[0,1,2,3].map(()=>new T.PointLight(0xffedce,10,12,1.75))
   private bounce=new T.PointLight(0xd4edff,6,9,1.96)
@@ -67,14 +70,18 @@ export class RailWorld {
   private shadowPlane=new T.PlaneGeometry()
   private contacts:T.Mesh[]=[]
   private day:LightMode='day'
+  private lightRequest=0
   private outside:boolean
   private rot={x:0,y:0}
   private fov=0
   private eyeDistance=0
   private portals:{at:number;out:number}[]=[]
+  private bridges:ReturnType<typeof spans>
   private point=new T.Vector3()
   private focus=new T.Vector3()
   private resolution=new ResolutionPolicy()
+  private eye=new Adaptation()
+  private reduced=matchMedia('(prefers-reduced-motion: reduce)')
   private closed=false
   private loaded=false
   private canvas:HTMLCanvasElement
@@ -94,6 +101,8 @@ export class RailWorld {
     this.film=new Film(this.renderer)
     this.sim=sim;this.course=sim.course;this.net=net;this.mode=mode
     this.outside=this.course.needsExterior(sim.position,sim.final.d)
+    this.bridges=spans(this.course).filter(b=>b.truss)
+    if(this.outside)this.kit.daylight.attach(this.scene,this.film.colorSpace==='SDR')
     for(const [i,[at,under]] of sim.course.track.zones.entries()){
       if(i&&sim.course.track.zones[i-1][1]!==under)this.portals.push({at,out:under?-1:1})
     }
@@ -118,7 +127,7 @@ export class RailWorld {
     // while the larger batches of track textures are still in flight.
     const lighting=this.prepareEnvironment(report)
     const train=this.prepareTrain(report)
-    const scenery=this.outside?Promise.all([this.city.load(),this.rivers.load()]):Promise.resolve()
+    const scenery=this.outside?Promise.all([this.city.load(),this.rivers.load(this.day)]):Promise.resolve()
     // Spread the first platform's texture uploads over the transfer period.
     // Materials for later stations stay on their normal upload path.
     const early=new Set(['bed','cement','grime','granite'])
@@ -132,8 +141,18 @@ export class RailWorld {
         if(!this.closed)this.renderer.initTexture(texture)
       })
     }
+    // Download in parallel. Wait for the station probe's radiance layout
+    // before filtering the outdoor panorama.
+    const sky=this.outside?Promise.all([this.kit.loadSky(this.day),lighting]).then(()=>{
+      if(!this.closed)this.prepareSky(this.day)
+    }):undefined
+    // Start linking the coach shaders before building the station geometry.
+    // Wait for the probe and the final light count first.
+    const carPrograms=Promise.all([lighting,train]).then(()=>{
+      if(!this.closed)this.film.prepare(this.scene,this.camera,this.train.cars[0],true)
+    })
     await Promise.all([
-      lighting,train,scenery.then(()=>report('scenery')),
+      carPrograms,sky,scenery.then(()=>report('scenery')),
       this.kit.load({progress:v=>report('surfaces',v),prime,ginza:this.course.line.code==='G',
         outside:this.outside,light:this.day,finishes:platformFinishes(this.course,this.sim.position,this.sim.final.d)})
     ])
@@ -408,21 +427,31 @@ export class RailWorld {
     const m=this.resolution.scale*Math.min(ratio,Math.sqrt(cap/(w*h)))
     const width=Math.round(w*m),height=Math.round(h*m)
     this.renderer.setSize(width,height,false);this.film.resize(width,height,quality!=='low',quality==='low'?0:4)
+    this.kit.reflections.resize(width,quality==='low'?height:0)
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix()
   }
-  async prepareLight(choice:Preferences['light']){
-    const mode=lightingMode(choice)
+  private prepareSky(mode:LightMode){
     const sky=mode==='day'?this.kit.sky:this.kit.darkSky
-    if(this.outside&&!sky){
+    if(!this.closed&&this.outside&&this.env)this.kit.daylight.prepare(mode,sky,()=>new T.PMREMGenerator(this.renderer),this.env)
+  }
+  async prepareLight(choice:Preferences['light']){
+    const mode=lightingMode(choice),request=++this.lightRequest
+    const sky=mode==='day'?this.kit.sky:this.kit.darkSky
+    if(this.outside&&!sky&&!this.closed){
       await Promise.all([this.kit.loadSky(mode),this.prepareFacades(mode)])
       // Present a frame between decoding the HDR and rebuilding the skyline.
       await nextFrame()
       await nextFrame()
     }
+    // The settings menu can change again before an HDR fetch returns.
+    // Keep the decoded source for retry, but only filter the chosen sky.
+    if(this.closed||request!==this.lightRequest)return mode
+    this.prepareSky(mode)
+    this.rivers.prepareLight(mode)
     return mode
   }
   private async prepareFacades(mode:LightMode){
-    if(!(this.scene.background instanceof T.Texture))return
+    if(!this.kit.daylight.visible)return
     await nextFrame()
     if(this.closed)return
     // Prepare only the new building materials while the sky is in flight.
@@ -491,8 +520,9 @@ export class RailWorld {
       }else s.update(!platform&&s.st.index===this.sim.current.index?this.sim.doors:0,
         s.fixtures?this.traffic?.screenDoors(s.st.index):0)
     }
+    if(this.outside&&this.loaded&&!platform&&!this.sim.stopped)this.city.primeApproach(d,this.day,this.renderer)
     this.city.update(d,this.day)
-    this.rivers.update(d,this.sim.elapsed+(platform?.timetable.elapsed??0),this.day)
+    this.rivers.update(d,this.sim.elapsed+(platform?.timetable.elapsed??0),this.day,platform?0:this.sim.speed)
   }
   private locate(){
     if(this.platform){
@@ -551,7 +581,29 @@ export class RailWorld {
       camera.rotateX(clamp(pitch+tilt-.0015*sim.accel,-1.46,1.46))
     }
   }
-  private lights(probes=true){
+  private windows(train:Train,camd:number,s:Platform,at:ReturnType<Course['frame']>,other=false){
+    const w=train.windows,source=daylight[this.day],sun=source.direction
+    w.sun.set(sun.x,sun.y,sun.z,this.day==='dusk'?1.37:this.day==='day'?1:.068)
+    w.tint.copy(source.beam)
+    w.portal.copy(this.kit.reflections.opening)
+    // Project the retaining wall's edge back onto the side of the coach.
+    // A low sun cannot shine through the concrete as the line descends.
+    const across=at.dx*sun.z-at.dz*sun.x
+    const adjacent=(across>0)!==other?gapAt(this.course,camd):0
+    const top=this.course.surfaceLevel(camd)-at.y+.9
+    w.portal.w=top-train.floor-(2.64+adjacent-train.width*.5)*sun.y/Math.max(.08,Math.abs(across))
+    if(Math.abs(s.d-camd)<s.half+245){
+      const p=this.course.frame(s.d)
+      w.platform.set(p.dx,p.dz,-(p.dx*p.x+p.dz*p.z),s.half)
+    }else w.platform.set(0,0,500,0)
+    w.bridge.w=0
+    for(const {a,b} of this.bridges){
+      if(camd<a-250||camd>b+250)continue
+      w.bridge.set(at.dx,at.dz,camd-a-at.x*at.dx-at.z*at.dz,2.89+adjacent)
+      break
+    }
+  }
+  private lights(probes=true,now?:number){
     const c=this.course,platform=this.platform
     const head=(platform?platform.st.d+platform.timetable.near.position:this.sim.position)+c.halfTrain
     const camd=this.eyeDistance
@@ -559,37 +611,63 @@ export class RailWorld {
     const underground=c.tunnel(camd)
     const station=1-smoothstep(s.half-2,s.half+19,Math.abs(camd-s.d))
     const light=this.day,nightTime=light==='night',twilight=light==='dusk'
-    const sun=nightTime?.028:twilight?.42:1
+    const source=daylight[light]
     // Camera-relative grading also follows a rear passenger still in the
     // tunnel when the cab has already emerged. The sky can be visible long
     // before direct sun reaches the current eye position.
-    let outside=underground?0:1,sky=outside
+    let ray=underground?-Infinity:Infinity
+    const {opening,spill,rail}=this.kit.reflections
+    opening.set(0,0,underground?-500:500,0)
     for(const gate of this.portals){
-      const ray=(camd-gate.at)*gate.out
-      if(Math.abs(ray)<28)outside=smoothstep(-19,17,ray)
-      if(underground&&ray<=1)sky=Math.max(sky,smoothstep(-210,-42,ray))
+      const distance=(camd-gate.at)*gate.out
+      if(Math.abs(distance)>=Math.abs(ray)||Math.abs(distance)>320)continue
+      ray=distance
+      const at=c.frame(gate.at)
+      opening.set(at.dx*gate.out,at.dz*gate.out,-(at.dx*at.x+at.dz*at.z)*gate.out,0)
     }
+    const outside=smoothstep(-19,17,ray),sky=smoothstep(-210,-42,ray)
+    const sun=source.direction
+    const shade=roofShadow(opening.x*sun.x+opening.y*sun.z,sun.y)
+    const beam=smoothstep(-7+shade,12+shade,ray)
+    const daylightReach=(1-outside)*smoothstep(-152,-42,ray)
+    spill.set(source.sky.r,source.sky.g,source.sky.b,0)
+      .multiplyScalar(daylightReach*(nightTime?.033:twilight?.38:1.56))
+    spill.w=beam*(1-smoothstep(12,128,ray))*(nightTime?.12:.74)
+    rail.set(camd,2.75/Math.max(1,this.camera.position.y-pt.y),.067*(1-outside),.41*(1-outside)*(.94-.61*station))
+    this.windows(this.train,camd,s,pt)
+    if(this.traffic)this.windows(this.traffic.model,camd,s,pt,true)
     const skyMap=light==='day'?this.kit.sky:this.kit.darkSky
-    this.scene.background=sky>0&&skyMap?skyMap:dark
-    this.scene.backgroundIntensity=(nightTime?.022:twilight?.72:.64)*sky
-    this.scene.backgroundBlurriness=0
-    this.scene.environment=this.env!.texture
-    this.scene.environmentRotation.y=pt.yaw+PI*.25
-    const exteriorLight=outside*sun
-    this.scene.environmentIntensity=.065+.285*station+.36*exteriorLight
-    this.ambient.intensity=.091+.58*station+.99*exteriorLight
-    this.direct.position.set(pt.x-12,pt.y+22,pt.z-12)
+    this.scene.background=dark
+    this.scene.backgroundIntensity=sky
+    this.scene.backgroundRotation.y=source.yaw
+    const map=this.kit.daylight.update(light,skyMap,sky)
+    // The opening is shaded at the lintel. Change the source there, at zero
+    // specular strength, without drawing a second set of reflection faces.
+    const exterior=map&&outside>.38
+    const probe=exterior?map:this.env!
+    this.scene.environment=probe.texture
+    this.scene.environmentRotation.y=exterior?source.yaw:PI*.25
+    this.scene.environmentIntensity=exterior?source.reflection*smoothstep(.38,1,outside):
+      (.065+.285*station)*(1-smoothstep(0,.38,outside))
+    const deep=s.stop.code==='E28'
+    const rim=light==='day'?.58*(1-smoothstep(0,62,ray)):0
+    this.ambient.intensity=mix(.14+(deep?.62:.86)*station,nightTime?.16:twilight?.72:1.41+rim,outside)
+    this.ambient.color.set(0xd5e7ff)
+    if(deep)this.ambient.color.lerp(deepFill,station)
+    this.ambient.color.lerp(source.sky,outside)
+    this.ambient.groundColor.set(0x708cab).lerp(source.ground,outside)
     this.direct.target.position.set(pt.x,pt.y,pt.z)
-    this.direct.intensity=.05+1.42*station+2.46*exteriorLight
-    this.direct.color.set(0xf2f8ff).lerp(twilight?sunset:nightTime?moonlit:sunlit,outside)
+    this.direct.position.copy(buriedKey).lerp(source.direction,smoothstep(.18,.93,sky)).setLength(29).add(this.direct.target.position)
+    this.direct.intensity=mix(.051*(1-sky)+1.28*station,source.power,beam)
+    this.direct.color.set(0xebf5ff).lerp(source.beam,beam)
     const luminaire=(light:T.SpotLight,start:number,end:number,sy:number,ey:number)=>{
       const a=c.frame(start),b=c.frame(end)
       light.position.set(a.x,a.y+sy,a.z);light.target.position.set(b.x,b.y+ey,b.z)
     }
     luminaire(this.lamp,head+.33,head+29,2.6,1.35)
     luminaire(this.fill,head+.53,head+12,1.37,.67)
-    this.lamp.intensity=mix(132-74*station,nightTime?124:8,outside)
-    this.fill.intensity=mix(63-26*station,nightTime?51:4,outside)
+    this.lamp.intensity=mix(143-98*station,nightTime?124:8,outside)
+    this.fill.intensity=mix(55-22*station,nightTime?51:4,outside)
     if(platform&&!platform.timetable.near.visible)this.lamp.intensity=this.fill.intensity=0
     // Recycle a fitting only where its falloff is zero on BOTH ends.
     const m=Math.floor((camd-1.25)/7.5)
@@ -599,23 +677,25 @@ export class RailWorld {
       const at=c.nearest(dist)
       const inStation=Math.abs(at.d-dist)<at.half
       const side=n%2===0?-1:1
-      const x=inStation?(n%2===0?at.side*2.16:-at.side*1.18):side*(isTube(c,dist)?1.94:side>0?gapAt(c,dist)+1.93:1.94)
+      const x=inStation?(n%2===0?at.side*(at.edge+.82):-at.side*1.18):side*(isTube(c,dist)?1.94:side>0?gapAt(c,dist)+1.93:1.94)
       const pos=c.place(dist,x,inStation?3.98:2.55)
-      light.color.set(inStation?n%2?0xecf5ff:0xffedcb:0xbbd5ff)
+      light.color.set(inStation?n%2?0xddeeff:0xfff7e6:n%9===0?0xffd99b:0xcce6ff)
       light.position.set(pos.x,pos.y,pos.z)
-      light.intensity=(inStation?17.8:3.1)*(c.tunnel(dist)?1:.42)*(1-smoothstep(9,15,Math.abs(dist-camd)))
+      light.intensity=(inStation?19.6:3.6)*(c.tunnel(dist)?1:inStation?.42:0)*(1-smoothstep(9,15,Math.abs(dist-camd)))
     }
     const centre=this.train.cars[this.listenerCar].position
     this.bounce.position.copy(centre).y+=this.train.floor+1.82
     this.bounce.intensity=.92+.84*station
-    this.fog.color.copy(dark).lerp(inside,station*.65).lerp(nightTime?night:twilight?dusk:skyBlue,outside)
-    this.fog.density=mix(.0175-.0057*station,nightTime?.0045:.00116,outside)
-    this.film.exposure=mix(.94-.17*station,nightTime?1.01:twilight?.81:.57,outside)
+    const air=light==='day'?smoothstep(-81,39,ray):smoothstep(-43,16,ray)
+    this.fog.color.copy(dark).lerp(inside,station*.82).lerp(source.haze,.38*air+.62*outside)
+    this.fog.density=mix(.0157-.0057*station,source.density,air)
+    const reduced=this.reduced.matches
+    this.film.exposure=this.eye.sample(metering(light,station,ray,reduced),now,reduced)
     if(probes&&station>.02&&prefs.quality!=='low'&&this.film.colorSpace==='HDR'){
       if(this.reflectionAt!==s.index)this.captureEnvironment(s.index,s.d)
       if(this.localEnv){
         const blend=smoothstep(.02,.96,station)
-        this.scene.environment=this.film.blendProbe(this.env!,this.localEnv,blend,this.scene.environmentRotation.y)
+        this.scene.environment=this.film.blendProbe(probe,this.localEnv,blend,this.scene.environmentRotation.y)
         this.scene.environmentRotation.y=0
         this.scene.environmentIntensity=mix(this.scene.environmentIntensity,.16+.52*station,blend)
       }
@@ -652,18 +732,19 @@ export class RailWorld {
       target.dispose()
     }
   }
-  render(now=performance.now()){
+  render(now?:number){
     if(!this.loaded||this.closed)return
-    if(prefs.quality==='auto'&&this.resolution.sample(now))this.resize()
+    const time=now??performance.now()
+    if(prefs.quality==='auto'&&this.resolution.sample(time))this.resize()
     this.advance();this.locate()
     if(this.crossing){
       const transition=this.crossing
-      transition.since??=now
-      const t=(now-transition.since)/430
+      transition.since??=time
+      const t=(time-transition.since)/430
       if(t>=1||this.camera.position.distanceToSquared(transition.origin)>2.56)this.crossing=undefined
       else this.camera.position.lerp(transition.origin,1-smoothstep(0,1,t))
     }
-    this.lights()
+    this.lights(true,now)
     if(!this.platform)this.traffic?.update(this.sim.position,this.sim.elapsed)
     this.film.render(this.scene,this.camera)
 

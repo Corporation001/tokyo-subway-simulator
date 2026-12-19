@@ -22,6 +22,7 @@ export interface Train {
   height:number
   floor:number
   doors:number[]
+  windows:ReturnType<typeof makeCoatings>['windows']
   /** Lead-car eye positions, looking in the direction of travel. */
   cab:Vector3
   passenger:Vector3
@@ -143,7 +144,7 @@ export function* assembleTrain(code:string,destination:string,service:string,sto
   }
   setInteriorCar(0)
   return {
-    cars, length:f.length,width:f.width,height:f.height,floor:f.floor,doors:f.doors,
+    cars, length:f.length,width:f.width,height:f.height,floor:f.floor,doors:f.doors,windows:materials.windows,
     // Standing at the last vestibule, just inside the doorway,
     // keeps the near straps and hanging cards at the scale of the real car.
     cab:cabPosition(f),passenger:new Vector3(-.038,f.floor+1.48,f.doors.at(-1)!+.055),

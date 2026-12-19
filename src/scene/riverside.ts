@@ -20,6 +20,49 @@ export function arakawa(c:Course,d:number){
   return c.line.code==='T'&&Math.abs(c.frame(d).x-8800)<590
 }
 
+export function riverBuildings(data:RiversideData){
+  const rng=random(3103)
+  return data.buildings.map(([x,z,w,l,a,known])=>{
+    const h=known||Math.min(42,Math.round(5+rng()*Math.sqrt(w*l)*.68))
+    return [x,z,w,l,a,h] as [number,number,number,number,number,number]
+  })
+}
+
+// Along the crossing, tabulate which azimuths see lit facades. XY stores
+// the strength and colour of lit windows, Z the angular height of a block.
+// Interpolate between viewpoints as the train moves, without a mirror pass.
+export function bankLights(data:RiversideData){
+  const width=1024,height=64
+  const pixels=new Uint8Array(width*height*4)
+  const buildings=riverBuildings(data)
+  for(let row=0;row<height;row++){
+    const x=8200+(row+.5)*1200/height,z=1604+(x-8800)*.102
+    for(const [bx,bz,w,l,,h] of buildings){
+      const dx=bx-x,dz=bz-z,d=Math.sqrt(dx*dx+dz*dz)
+      if(d<45||d>1630||h<7)continue
+      const centre=(.5+Math.atan2(dz,dx)/(2*Math.PI))*width
+      const half=Math.max(.7,Math.min(15,(w+l)*.23*width/(2*Math.PI*d)))
+      const strength=Math.min(1,h*.039)*Math.max(0,1.-d/1630)
+      const seed=(Math.imul(bx,43271)^Math.imul(bz,41293))>>>0
+      for(let i=Math.floor(centre-half);i<=centre+half;i++){
+        const k=4*(row*width+((i+width)%width))
+        const amount=strength*(.52+.48*Math.cos(Math.PI*(i-centre)/half))
+        if(amount*255>pixels[k]){
+          pixels[k]=Math.round(amount*255)
+          pixels[k+1]=seed%256
+          pixels[k+2]=Math.min(255,Math.round((h+12)*520/d))
+          pixels[k+3]=255
+        }
+      }
+    }
+  }
+  const texture=new T.DataTexture(pixels,width,height)
+  texture.wrapS=T.RepeatWrapping
+  texture.magFilter=texture.minFilter=T.LinearFilter
+  texture.needsUpdate=true
+  return texture
+}
+
 // Projected centres from OSM. Road gradients, piers and cable spacing are
 // approximations. Never use these heights in the train or track model.
 function deckHeight(x:number,z:number,main:boolean){
@@ -64,7 +107,10 @@ function flyovers(b:Batch,roads:RiversideData['roads']){
         const yaw=Math.atan2(-dx,-dz)
         for(const side of [-1,1]){
           const edge=side*(width/2-.2)
-          slab(edge,-.57,.56,1.36,0xdddcd4,'paint')
+          // The distant concrete parapet remains legible in the haze
+          // without a continuous strip of glossy, sun-facing paint.
+          if(name==='葛西橋通り')slab(edge,-.57,.56,1.36,0x849397)
+          else slab(edge,-.57,.56,1.36,0xdddcd4,'paint')
           slab(edge,.31,.24,.72,0xbfc0bb)
           if(main){
             slab(edge,1.48,.18,1.62,0x87979d)

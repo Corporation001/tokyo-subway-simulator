@@ -76,8 +76,10 @@ function rails(b:Batch,a:number,z:number,second:boolean){
   })
   if(t.wire){
     const h=t.wire
-    b.sweep('steel',a,z,[[-.019,h-.013,.64],[-.012,h+.02],[.012,h+.02],[.019,h-.013,.64]],0x958679,1,2,x0)
-    b.sweep('steel',a,z,[[-.035,h+.045],[-.035,h+.13],[.035,h+.13],[.035,h+.045]],0x75756e,1,2,x0)
+    // From below, integrate the upper support first so the nearer, thinner
+    // contact wire doesn't hide the backing at fractional pixel coverage.
+    b.sweep('steel',a,z,[[-.035,h+.045],[-.035,h+.13],[.035,h+.13],[.035,h+.045]],0x75756e,1,2,x0,undefined,'wire')
+    b.sweep('steel',a,z,[[-.019,h-.013,.64],[-.012,h+.02],[.012,h+.02],[.019,h-.013,.64]],0x958679,1,2,x0,undefined,'wire')
     interval(a,z,7.5,d=>{
       const x=x0(d),top=proportions(c).roof
       b.box('steel',d,x,h+.141,.23,.055,.126,0xa8acac)
@@ -102,8 +104,13 @@ function tunnel(b:Batch,a:number,z:number,tube:boolean){
   const c=b.course,dim=proportions(c),r=dim.tubeR,cy=dim.cy
   const h=dim.roof,wall=tube?r:dim.side
   const other=(d:number)=>gapAt(c,d)
-  const pow=(d:number,_x:number,y:number)=>{
-    return (.26+.74*Math.pow(.5+.5*Math.cos((d-1.25)*PI/7.5),3))*(.48+.4*Math.min(1,y/1.2))*(.89+.11*Math.sin(d*.24))
+  // Continue each alternating wall fitting's diffuse pool beyond the four
+  // nearby point lights. Only the static response of the lining is baked.
+  const pow=(d:number,x:number,y:number)=>{
+    const lit=.5-.5*Math.sign(x)*Math.cos((d-1.25)*PI/7.5)
+    const height=y-(tube?cy+.67:2.85)
+    const falloff=1/(1+.63*height*height)
+    return (.29+(.86+1.88*falloff)*lit*lit*lit)*(.48+.45*Math.min(1,y/1.2))*(.95+.05*Math.sin(d*.24))
   }
   // Close the structure under both tracks, including the centre service path
   // where tracks diverge to wrap around island platforms.
@@ -126,8 +133,8 @@ function tunnel(b:Batch,a:number,z:number,tube:boolean){
       }
     })
   }else{
-    b.sweep('cement',a,z,[[-wall,-.3,.36],[-wall,.1],[-wall,h-.59],[-wall+.32,h-.25]],0x948884,2.55,1.5,undefined,pow)
-    b.sweep('cement',a,z,[[wall-.32,h-.25],[wall,h-.59],[wall,.1],[wall,-.3,.36]],0x928a85,2.55,1.5,other,pow)
+    b.sweep('cement',a,z,[[-wall,-.3,.36],[-wall,.1],[-wall,2.85],[-wall,h-.59],[-wall+.32,h-.25]],0x90969c,2.55,1.5,undefined,pow)
+    b.sweep('cement',a,z,[[wall-.32,h-.25],[wall,h-.59],[wall,2.85],[wall,.1],[wall,-.3,.36]],0x90969c,2.55,1.5,other,pow)
     b.sweep('liner',a,z,[[-wall+.25,h-.22,.57],[1.94,h],[wall+15,h+.55,.56]],0x868178,2.55,2.25,undefined,pow)
     b.sweep('liner',a,z,[[-2.3,h-.015,.57],[wall-.24,h-.21,.57]],0x766e62,2.55,2.25,other,pow)
     b.sweep('bed',a,z,[[.75,-.355],[wall+1,-.355]],0x575450,3.4)
@@ -167,7 +174,7 @@ function tunnel(b:Batch,a:number,z:number,tube:boolean){
     const y=tube?cy+.67:2.85
     const x=intervalX(s,d)-s*.135
     b.box('steel',d,x,y,.143,.21,1.64,0x54544f)
-    b.box('lamp',d,x-s*.09,y,.058,.084,1.45,i%9===0?0xffc85c:0xc4e4fe)
+    b.box('lamp',d,x-s*.09,y,.058,.084,1.45,tint(i%9===0?0xffc85c:0xc3e5ff,1.43))
     b.box('base',d,x-s*.09,y,.07,.12,.022,0x6d7275)
     if(i%2===0)b.box('dim',d,-1.73,.09,.085,.1,.14,0xffdab1)
   },1.25)
@@ -215,8 +222,8 @@ function viaduct(b:Batch,a:number,z:number){
     for(const s of [-1,1]){
       const x=s<0?-2.83:gapAt(c,d)+2.83
       if(upper>-.8){
-        b.box('cement',d,x,(upper-.8)*.5,.38,upper+1.6,span,0x958d82)
-        b.box('column',d,x,upper+.45,.46,.78,span,0x777675)
+        b.box('cement',d,x,(upper-.8)*.5,.38,upper+1.6,span,0xa09f99)
+        b.box('column',d,x,upper+.45,.46,.78,span,0x959599)
         b.box('steel',d,x,upper+.89,.44,.09,span,0x52565a)
         b.box('column',d,x-s*.22,(upper+.78)*.5,.084,upper+.91,.087,0x514e48)
       }
